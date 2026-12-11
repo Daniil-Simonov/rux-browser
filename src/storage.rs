@@ -1,4 +1,4 @@
-use rusqlite::{Connection, params};
+use rusqlite::{Connection, TransactionBehavior, params};
 use serde::Serialize;
 use std::{error::Error, fs, path::PathBuf};
 
@@ -27,6 +27,33 @@ pub struct Profile {
     db: Connection,
 }
 
+const SCHEMA_VERSION: i32 = 1;
+
+fn migrate(db: &mut Connection) -> Result<(), Box<dyn Error>> {
+    // Take the write lock before reading the version so two starts cannot race.
+    let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
+    let version: i32 = tx.pragma_query_value(None, "user_version", |row| row.get(0))?;
+    match version {
+        0 => {
+            tx.execute_batch(
+                "CREATE TABLE IF NOT EXISTS preferences
+                    (id INTEGER PRIMARY KEY CHECK(id=1), language TEXT NOT NULL, theme TEXT NOT NULL);
+                 INSERT INTO preferences (id, language, theme) VALUES (1,'ru','system')
+                    ON CONFLICT(id) DO NOTHING;",
+            )?;
+            tx.pragma_update(None, "user_version", 1)?;
+        }
+        SCHEMA_VERSION => {}
+        other => {
+            return Err(format!(
+                "Версия схемы профиля {other} не поддерживается этой сборкой Rux (схема {SCHEMA_VERSION})."
+            ).into());
+        }
+    }
+    tx.commit()?;
+    Ok(())
+}
+
 impl Profile {
     pub fn open() -> Result<Self, Box<dyn Error>> {
         let root = std::env::current_exe()?
@@ -38,13 +65,9 @@ impl Profile {
         Self::init(db, root)
     }
 
-    fn init(db: Connection, root: PathBuf) -> Result<Self, Box<dyn Error>> {
+    fn init(mut db: Connection, root: PathBuf) -> Result<Self, Box<dyn Error>> {
         db.busy_timeout(std::time::Duration::from_secs(3))?;
-        db.execute_batch(
-            "CREATE TABLE IF NOT EXISTS preferences
-          (id INTEGER PRIMARY KEY CHECK(id=1), language TEXT NOT NULL, theme TEXT NOT NULL);
-          INSERT OR IGNORE INTO preferences VALUES (1,'ru','system');",
-        )?;
+        migrate(&mut db)?;
         Ok(Self { db, root })
     }
 
@@ -93,10 +116,77 @@ impl Profile {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn schema_version(db: &Connection) -> i32 {
+        db.pragma_query_value(None, "user_version", |row| row.get(0))
+            .unwrap()
+    }
+
+    #[test]
+    fn legacy_preferences_survive_migration_and_reopen() {
+        let db = Connection::open_in_memory().unwrap();
+        db.execute_batch(
+            "CREATE TABLE preferences (id INTEGER PRIMARY KEY CHECK(id=1),
+                 language TEXT NOT NULL, theme TEXT NOT NULL);
+             INSERT INTO preferences VALUES (1,'en','dark');",
+        )
+        .unwrap();
+        let profile = Profile::init(db, PathBuf::new()).unwrap();
+        assert_eq!(schema_version(&profile.db), 1);
+        let reopened = Profile::init(profile.db, PathBuf::new()).unwrap();
+        assert_eq!(
+            reopened.read().unwrap(),
+            Preferences {
+                language: Language::En,
+                theme: Theme::Dark
+            }
+        );
+    }
+
+    #[test]
+    fn unsupported_schema_is_left_untouched() {
+        let mut db = Connection::open_in_memory().unwrap();
+        db.pragma_update(None, "user_version", 99).unwrap();
+        assert!(migrate(&mut db).unwrap_err().to_string().contains("99"));
+        assert_eq!(schema_version(&db), 99);
+        let tables: i64 = db
+            .query_row(
+                "SELECT count(*) FROM sqlite_schema WHERE type='table'",
+                [],
+                |r| r.get(0),
+            )
+            .unwrap();
+        assert_eq!(tables, 0);
+    }
+
+    #[test]
+    fn invalid_legacy_schema_does_not_advance_version() {
+        let mut db = Connection::open_in_memory().unwrap();
+        db.execute_batch(
+            "CREATE TABLE preferences(id INTEGER PRIMARY KEY, language TEXT);
+                          INSERT INTO preferences VALUES (1,'en');",
+        )
+        .unwrap();
+        assert!(migrate(&mut db).is_err());
+        assert_eq!(schema_version(&db), 0);
+        let language: String = db
+            .query_row("SELECT language FROM preferences WHERE id=1", [], |r| {
+                r.get(0)
+            })
+            .unwrap();
+        assert_eq!(language, "en");
+    }
     #[test]
     fn preferences_round_trip() {
         let profile = Profile::init(Connection::open_in_memory().unwrap(), PathBuf::new()).unwrap();
-        assert_eq!(profile.read().unwrap().language, Language::Ru);
+        assert_eq!(schema_version(&profile.db), SCHEMA_VERSION);
+        assert_eq!(
+            profile.read().unwrap(),
+            Preferences {
+                language: Language::Ru,
+                theme: Theme::System
+            }
+        );
         let prefs = Preferences {
             language: Language::En,
             theme: Theme::Dark,
