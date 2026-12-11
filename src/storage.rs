@@ -1,3 +1,6 @@
+mod library;
+pub use library::{Collection, PAGE_SIZE};
+
 use rusqlite::{Connection, TransactionBehavior, params};
 use serde::Serialize;
 use std::{error::Error, fs, path::PathBuf};
@@ -27,28 +30,30 @@ pub struct Profile {
     db: Connection,
 }
 
-const SCHEMA_VERSION: i32 = 1;
+const SCHEMA_VERSION: i32 = 2;
 
 fn migrate(db: &mut Connection) -> Result<(), Box<dyn Error>> {
     // Take the write lock before reading the version so two starts cannot race.
     let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
     let version: i32 = tx.pragma_query_value(None, "user_version", |row| row.get(0))?;
-    match version {
-        0 => {
-            tx.execute_batch(
+    if !(0..=SCHEMA_VERSION).contains(&version) {
+        return Err(format!(
+            "Версия схемы профиля {version} не поддерживается (поддерживается {SCHEMA_VERSION})."
+        )
+        .into());
+    }
+    if version == 0 {
+        tx.execute_batch(
                 "CREATE TABLE IF NOT EXISTS preferences
                     (id INTEGER PRIMARY KEY CHECK(id=1), language TEXT NOT NULL, theme TEXT NOT NULL);
                  INSERT INTO preferences (id, language, theme) VALUES (1,'ru','system')
                     ON CONFLICT(id) DO NOTHING;",
             )?;
-            tx.pragma_update(None, "user_version", 1)?;
-        }
-        SCHEMA_VERSION => {}
-        other => {
-            return Err(format!(
-                "Версия схемы профиля {other} не поддерживается этой сборкой Rux (схема {SCHEMA_VERSION})."
-            ).into());
-        }
+    }
+    if version < 2 {
+        tx.execute_batch("CREATE TABLE visits (id INTEGER PRIMARY KEY, url TEXT NOT NULL, title TEXT NOT NULL, created INTEGER NOT NULL DEFAULT (unixepoch()));
+            CREATE TABLE bookmarks (id INTEGER PRIMARY KEY, url TEXT NOT NULL UNIQUE, title TEXT NOT NULL, created INTEGER NOT NULL DEFAULT (unixepoch()));")?;
+        tx.pragma_update(None, "user_version", 2)?;
     }
     tx.commit()?;
     Ok(())
@@ -132,7 +137,7 @@ mod tests {
         )
         .unwrap();
         let profile = Profile::init(db, PathBuf::new()).unwrap();
-        assert_eq!(schema_version(&profile.db), 1);
+        assert_eq!(schema_version(&profile.db), SCHEMA_VERSION);
         let reopened = Profile::init(profile.db, PathBuf::new()).unwrap();
         assert_eq!(
             reopened.read().unwrap(),

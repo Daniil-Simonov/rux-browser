@@ -6,10 +6,25 @@ use tao::event_loop::EventLoopProxy;
 #[serde(tag = "op", rename_all = "camelCase", deny_unknown_fields)]
 pub enum Command {
     Ready,
+    Library {
+        list: crate::storage::Collection,
+        page: u32,
+    },
+    RemoveEntry {
+        id: i64,
+    },
+    Bookmark,
+    Dismiss,
     New,
-    Close { id: Id },
-    Select { id: Id },
-    Navigate { value: String },
+    Close {
+        id: Id,
+    },
+    Select {
+        id: Id,
+    },
+    Navigate {
+        value: String,
+    },
     Back,
     Forward,
     Reload,
@@ -25,6 +40,7 @@ pub enum Command {
 pub enum Event {
     Command(Command),
     Changed(Id),
+    Visited(String, String),
     Title(Id, String),
     Status(Id, Option<&'static str>),
 }

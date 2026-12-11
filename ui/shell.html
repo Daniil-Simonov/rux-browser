@@ -12,7 +12,7 @@
 <div class="tools">
 <button id="back" class="icon">←</button><button id="forward" class="icon">→</button><button id="reload" class="icon">↻</button>
 <form id="bar"><span class="glass" aria-hidden="true"></span><input id="address" autocomplete="off" spellcheck="false" maxlength="8192"></form>
-<button id="theme" class="icon">◐</button><button id="language">EN</button>
+<button id="bookmark" class="icon">☆</button><button id="library" class="icon">☰</button><button id="theme" class="icon">◐</button><button id="language">EN</button>
 </div>
 <div id="status" role="status" hidden></div>
 </header>
@@ -28,5 +28,10 @@
 </div>
 </div>
 </main>
+<section id="desk" hidden aria-labelledby="deskTitle">
+<div class="deskNav"><button id="history"></button><button id="bookmarks"></button><button id="dismiss" class="icon">×</button></div>
+<h1 id="deskTitle"></h1><div id="rows"></div>
+<div class="paging"><button id="prevPage">←</button><button id="nextPage">→</button></div>
+</section>
 <script src="/shell.js"></script>
 </body></html>

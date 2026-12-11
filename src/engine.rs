@@ -107,11 +107,23 @@ pub fn page(
             &mut token,
         )?;
         core.add_NavigationCompleted(
-            &NavigationCompletedEventHandler::create(Box::new(move |_, args| {
+            &NavigationCompletedEventHandler::create(Box::new(move |sender, args| {
                 if let Some(args) = args {
                     let mut ok = BOOL::default();
                     args.IsSuccess(&mut ok)?;
-                    if !ok.as_bool() {
+                    if ok.as_bool() {
+                        if let Some(sender) = sender {
+                            let mut source = windows::core::PWSTR::null();
+                            sender.Source(&mut source)?;
+                            let url = take_pwstr(source);
+                            let mut title = windows::core::PWSTR::null();
+                            sender.DocumentTitle(&mut title)?;
+                            post(
+                                &complete,
+                                Event::Visited(url, take_pwstr(title).chars().take(160).collect()),
+                            );
+                        }
+                    } else {
                         let mut status = COREWEBVIEW2_WEB_ERROR_STATUS::default();
                         args.WebErrorStatus(&mut status)?;
                         if status != COREWEBVIEW2_WEB_ERROR_STATUS_OPERATION_CANCELED {
@@ -160,6 +172,11 @@ pub fn shortcuts(view: &WebView, proxy: &Proxy) -> Result<()> {
                 let alt = GetKeyState(VK_MENU.0.into()) < 0;
                 let shift = GetKeyState(VK_SHIFT.0.into()) < 0;
                 let command = match (ctrl, alt, shift, key) {
+                    (true, false, false, 0x48) => Command::Library {
+                        list: crate::storage::Collection::History,
+                        page: 0,
+                    },
+                    (true, false, false, 0x44) => Command::Bookmark,
                     (true, false, false, 0x4c) => Command::Focus,
                     (true, false, false, 0x54) => Command::New,
                     (true, false, false, 0x57) => Command::CloseActive,

@@ -2,7 +2,7 @@ use crate::{
     engine::{self, Result},
     events::{Command, Event, Proxy},
     navigation,
-    storage::{Language, Preferences, Profile, Theme},
+    storage::{Collection, Language, Preferences, Profile, Theme},
     tabs::{Id, Tabs},
 };
 use std::collections::HashMap;
@@ -35,6 +35,7 @@ pub fn run() -> Result<()> {
         window,
         profile,
         prefs,
+        library: None,
         tabs: Tabs::default(),
         proxy,
     };
@@ -71,6 +72,7 @@ pub fn run() -> Result<()> {
 struct App {
     shell: WebView,
     pages: HashMap<Id, WebView>,
+    library: Option<(Collection, u32)>,
     context: WebContext,
     _shell_context: WebContext,
     window: Window,
@@ -93,6 +95,7 @@ impl App {
                     (tab.back, tab.forward) = engine::history(view)?;
                 }
             }
+            Event::Visited(url, title) => self.profile.record(Collection::History, &url, &title)?,
             Event::Title(id, title) => {
                 if let Some(tab) = self.tabs.get_mut(id) {
                     tab.title = title;
@@ -115,9 +118,31 @@ impl App {
         let id = self.tabs.active;
         let mut focus_address = false;
         match command {
+            Command::Library { list, page } => {
+                self.library = Some((list, page));
+            }
+            Command::Dismiss => self.library = None,
+            Command::Bookmark => {
+                if let Some(tab) = self.tabs.get_mut(id)
+                    && navigation::allowed(&tab.url)
+                {
+                    self.profile
+                        .record(Collection::Bookmarks, &tab.url, &tab.title)?;
+                    self.library = Some((Collection::Bookmarks, 0));
+                }
+            }
+            Command::RemoveEntry { id } => {
+                if let Some((list, page)) = self.library {
+                    self.profile.remove(list, id)?;
+                    if page > 0 && self.profile.entries(list, page)?.is_empty() {
+                        self.library = Some((list, page - 1));
+                    }
+                }
+            }
             Command::Ready => {}
             Command::Focus => focus_address = true,
             Command::New => {
+                self.library = None;
                 self.tabs.add();
                 focus_address = true;
             }
@@ -126,10 +151,14 @@ impl App {
                 self.pages.remove(&id);
                 self.tabs.close(id);
             }
-            Command::Select { id } => self.tabs.select(id),
+            Command::Select { id } => {
+                self.library = None;
+                self.tabs.select(id);
+            }
             Command::Next => self.tabs.cycle(1),
             Command::Previous => self.tabs.cycle(-1),
             Command::Navigate { value } => {
+                self.library = None;
                 let Ok(url) = navigation::resolve(&value) else {
                     if let Some(tab) = self.tabs.get_mut(id) {
                         tab.error = Some("invalid");
@@ -186,7 +215,11 @@ impl App {
         if focus_address {
             self.shell.focus()?;
             self.shell.evaluate_script("window.focusAddress()")?;
-        } else if let Some(page) = self.pages.get(&self.tabs.active) {
+        } else if let Some(page) = self
+            .pages
+            .get(&self.tabs.active)
+            .filter(|_| self.library.is_none())
+        {
             page.focus()?;
         } else {
             self.shell.focus()?;
@@ -211,7 +244,7 @@ impl App {
         (
             rect(
                 0,
-                if self.pages.contains_key(&self.tabs.active) {
+                if self.pages.contains_key(&self.tabs.active) && self.library.is_none() {
                     split.max(1)
                 } else {
                     size.height.max(1)
@@ -225,7 +258,7 @@ impl App {
         let (shell, content) = self.bounds();
         self.shell.set_bounds(shell)?;
         for (&id, page) in &self.pages {
-            let active = id == self.tabs.active;
+            let active = id == self.tabs.active && self.library.is_none();
             if active {
                 page.set_bounds(content)?;
             }
@@ -235,7 +268,15 @@ impl App {
     }
 
     fn render(&self) -> Result<()> {
-        let state = serde_json::json!({ "tabs": self.tabs, "prefs": self.prefs,
+        let library = if let Some((list, page)) = self.library {
+            let mut rows = self.profile.entries(list, page)?;
+            let more = rows.len() > crate::storage::PAGE_SIZE;
+            rows.truncate(crate::storage::PAGE_SIZE);
+            Some(serde_json::json!({"list":list,"page":page,"rows":rows,"more":more}))
+        } else {
+            None
+        };
+        let state = serde_json::json!({ "library":library, "tabs": self.tabs, "prefs": self.prefs,
             "home": !self.pages.contains_key(&self.tabs.active) });
         self.shell
             .evaluate_script(&format!("window.render?.({state})"))?;

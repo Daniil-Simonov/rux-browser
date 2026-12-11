@@ -5,6 +5,36 @@ const strings = {
  ru: {new:'Новая вкладка',close:'Закрыть вкладку',back:'Назад',forward:'Вперёд',reload:'Обновить',address:'Адрес или поисковый запрос',query:'Поиск в DuckDuckGo или адрес сайта',submit:'Перейти',quick:'Быстрый доступ',theme:'Тема',system:'Системная',light:'Светлая',dark:'Тёмная',language:'Switch to English',invalid:'Проверьте адрес. Доступны сайты HTTP и HTTPS.',blocked:'Открытие внешнего адреса заблокировано.',download:'Загрузки файлов отключены в этой версии.',popup:'Новое окно заблокировано.',network:'Не удалось загрузить страницу. Проверьте адрес и соединение, затем обновите вкладку.',operation:'Не удалось выполнить действие. Повторите попытку.'},
  en: {new:'New tab',close:'Close tab',back:'Back',forward:'Forward',reload:'Reload',address:'Address or search',query:'Search DuckDuckGo or enter a website',submit:'Go',quick:'Quick access',theme:'Theme',system:'System',light:'Light',dark:'Dark',language:'Переключить на русский',invalid:'Check the address. HTTP and HTTPS websites are supported.',blocked:'External address blocked.',download:'File downloads are disabled in this version.',popup:'New window blocked.',network:'Page could not load. Check the address and connection, then reload.',operation:'The action failed. Try again.'}
 };
+Object.assign(strings.ru,{history:'История',bookmarks:'Закладки',bookmark:'Добавить в закладки',library:'Библиотека',dismiss:'Закрыть панель',remove:'Удалить запись',empty:'Записей пока нет',prevPage:'Предыдущая страница',nextPage:'Следующая страница'});
+Object.assign(strings.en,{history:'History',bookmarks:'Bookmarks',bookmark:'Add bookmark',library:'Library',dismiss:'Close panel',remove:'Remove entry',empty:'No entries yet',prevPage:'Previous page',nextPage:'Next page'});
+let currentList = null;
+const openList = (list,page=0) => send('library',{list,page});
+for(const list of ['history','bookmarks']) byId(list).onclick=()=>openList(list);
+byId('library').onclick=()=>openList('history');
+byId('dismiss').onclick=()=>send('dismiss');
+byId('bookmark').onclick=()=>send('bookmark');
+byId('prevPage').onclick=()=>openList(currentList.list,currentList.page-1);
+byId('nextPage').onclick=()=>openList(currentList.list,currentList.page+1);
+function drawLibrary(data,l) {
+ currentList=data;
+ byId('desk').hidden=!data;
+ if(!data) return;
+ byId('deskTitle').textContent=l[data.list];
+ for(const list of ['history','bookmarks']) {
+   byId(list).textContent=l[list]; byId(list).setAttribute('aria-pressed',String(list===data.list));
+ }
+ const fragment=document.createDocumentFragment();
+ for(const entry of data.rows){
+   const row=document.createElement('div'), open=document.createElement('button'), title=document.createElement('strong'), detail=document.createElement('small'), remove=document.createElement('button');
+   row.className='entry'; open.className='openEntry'; title.textContent=entry.title||entry.url;
+   detail.textContent=new Date(entry.created*1000).toLocaleString(document.documentElement.lang)+' · '+entry.url;
+   open.append(title,detail);open.onclick=()=>send('navigate',{value:entry.url});
+   remove.textContent='×';label(remove,l.remove);remove.onclick=()=>send('removeEntry',{id:entry.id});
+   row.append(open,remove);fragment.append(row);
+ }
+ if(!data.rows.length) fragment.append(document.createTextNode(l.empty));
+ byId('rows').replaceChildren(fragment);byId('prevPage').disabled=data.page===0;byId('nextPage').disabled=!data.more;
+}
 let active, dirty = false, previousTabs = '';
 const address = byId('address');
 address.oninput = () => { dirty = true; };
@@ -34,10 +64,12 @@ function drawTabs(tabs, l) {
  strip.replaceChildren(fragment);
  strip.querySelector('.active')?.scrollIntoView({block:'nearest',inline:'nearest'});
 }
-window.render = ({tabs,prefs,home}) => {
+window.render = ({tabs,prefs,home,library}) => {
  const t = tabs.items.find(t => t.id === tabs.active), l = strings[prefs.language];
  document.documentElement.lang = prefs.language; document.documentElement.dataset.theme = prefs.theme;
- byId('home').hidden = !home;
+ byId('home').hidden = !home || !!library;
+ drawLibrary(library,l);byId('bookmark').disabled=!t.url;
+ for(const id of ['library','bookmark','dismiss','nextPage','prevPage']) label(byId(id),l[id]);
  if (active !== t.id) { dirty = false; byId('query').value = ''; }
  active = t.id; address.dataset.url = t.url;
  if (!dirty) address.value = t.url;
