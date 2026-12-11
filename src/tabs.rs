@@ -1,0 +1,81 @@
+use serde::Serialize;
+
+pub type Id = u64;
+
+#[derive(Serialize, Default)]
+pub struct Tab {
+    pub id: Id,
+    pub title: String,
+    pub url: String,
+    pub back: bool,
+    pub forward: bool,
+    pub error: Option<&'static str>,
+}
+
+#[derive(Serialize, Default)]
+pub struct Tabs {
+    pub items: Vec<Tab>,
+    pub active: Id,
+    next: Id,
+}
+
+impl Tabs {
+    pub fn add(&mut self) -> Id {
+        self.next += 1;
+        self.active = self.next;
+        self.items.push(Tab {
+            id: self.active,
+            ..Tab::default()
+        });
+        self.active
+    }
+    pub fn select(&mut self, id: Id) {
+        if self.items.iter().any(|t| t.id == id) {
+            self.active = id;
+        }
+    }
+    pub fn close(&mut self, id: Id) {
+        let Some(index) = self.items.iter().position(|t| t.id == id) else {
+            return;
+        };
+        self.items.remove(index);
+        if self.items.is_empty() {
+            self.add();
+        } else if self.active == id {
+            self.active = self.items[index.min(self.items.len() - 1)].id;
+        }
+    }
+    pub fn cycle(&mut self, step: isize) {
+        if let Some(index) = self.items.iter().position(|t| t.id == self.active) {
+            let next = (index as isize + step).rem_euclid(self.items.len() as isize);
+            self.active = self.items[next as usize].id;
+        }
+    }
+    pub fn get_mut(&mut self, id: Id) -> Option<&mut Tab> {
+        self.items.iter_mut().find(|t| t.id == id)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn close_switch_and_late_events() {
+        let mut tabs = Tabs::default();
+        let a = tabs.add();
+        let b = tabs.add();
+        let c = tabs.add();
+        tabs.select(b);
+        tabs.close(a);
+        assert_eq!(tabs.active, b);
+        tabs.cycle(-1);
+        assert_eq!(tabs.active, c);
+        tabs.close(c);
+        tabs.select(c);
+        assert_eq!(tabs.active, b);
+        tabs.close(b);
+        assert_eq!(tabs.items.len(), 1);
+        assert!(tabs.active > c);
+        assert!(tabs.get_mut(c).is_none());
+    }
+}

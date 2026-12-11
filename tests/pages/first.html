@@ -1,0 +1,7 @@
+<!doctype html><html lang="ru"><meta charset="utf-8"><title>Rux · Первая страница</title>
+<h1>Первая страница</h1><a href="second.html">Открыть вторую страницу</a>
+<p><a href="second.html" target="_blank" rel="noopener">Проверить новое окно</a></p>
+<p><a href="second.html" download="test.html">Проверить загрузку</a></p>
+<output id="result"></output>
+<script>document.getElementById('result').textContent = typeof window.ipc === 'undefined' ? 'Мост интерфейса отсутствует' : 'Обнаружен мост интерфейса';</script>
+</html>

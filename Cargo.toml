@@ -1,0 +1,16 @@
+[package]
+name = "rux-browser"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.92"
+description = "Браузер Rux для Windows"
+
+[dependencies]
+tao = "0.38"
+wry = { version = "0.58.2", default-features = false }
+webview2-com = "0.39"
+windows = { version = "0.62", features = ["Win32_UI_Input_KeyboardAndMouse", "Win32_UI_WindowsAndMessaging"] }
+url = "2.5"
+rusqlite = { version = "0.44", features = ["bundled"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"

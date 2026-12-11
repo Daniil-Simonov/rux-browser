@@ -1,0 +1,32 @@
+<!doctype html>
+<html lang="ru" data-theme="system">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Rux Browser</title>
+<link rel="stylesheet" href="/shell.css">
+</head>
+<body>
+<header>
+<div class="strip"><span class="mark small" aria-hidden="true"></span><div id="tabs" role="tablist"></div><button id="new" class="icon">＋</button></div>
+<div class="tools">
+<button id="back" class="icon">←</button><button id="forward" class="icon">→</button><button id="reload" class="icon">↻</button>
+<form id="bar"><span class="glass" aria-hidden="true"></span><input id="address" autocomplete="off" spellcheck="false" maxlength="8192"></form>
+<button id="theme" class="icon">◐</button><button id="language">EN</button>
+</div>
+<div id="status" role="status" hidden></div>
+</header>
+<main id="home">
+<div class="start">
+<div class="brand"><span class="mark hero" aria-hidden="true"></span><h1>Rux<span>.</span></h1></div>
+<form id="searchbar"><span class="glass" aria-hidden="true"></span><input id="query" autocomplete="off" spellcheck="false" maxlength="8192"><button id="submit" class="go">→</button></form>
+<h2 id="quick"></h2>
+<div class="links">
+<button data-url="https://www.wikipedia.org/"><b class="tile wiki">W</b>Wikipedia<span>↗</span></button>
+<button data-url="https://developer.mozilla.org/"><b class="tile mdn">M</b>MDN Web Docs<span>↗</span></button>
+<button data-url="https://codeberg.org/"><b class="tile code">⌁</b>Codeberg<span>↗</span></button>
+</div>
+</div>
+</main>
+<script src="/shell.js"></script>
+</body></html>

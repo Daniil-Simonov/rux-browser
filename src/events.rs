@@ -1,0 +1,36 @@
+use crate::tabs::Id;
+use serde::Deserialize;
+use tao::event_loop::EventLoopProxy;
+
+#[derive(Debug, Deserialize)]
+#[serde(tag = "op", rename_all = "camelCase", deny_unknown_fields)]
+pub enum Command {
+    Ready,
+    New,
+    Close { id: Id },
+    Select { id: Id },
+    Navigate { value: String },
+    Back,
+    Forward,
+    Reload,
+    Focus,
+    Next,
+    Previous,
+    CloseActive,
+    Theme,
+    Language,
+}
+
+#[derive(Debug)]
+pub enum Event {
+    Command(Command),
+    Changed(Id),
+    Title(Id, String),
+    Status(Id, Option<&'static str>),
+}
+
+pub type Proxy = EventLoopProxy<Event>;
+pub fn post(proxy: &Proxy, event: Event) {
+    // A closed event loop no longer owns any tabs.
+    let _ = proxy.send_event(event);
+}

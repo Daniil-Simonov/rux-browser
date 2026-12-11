@@ -1,0 +1,244 @@
+use crate::{
+    engine::{self, Result},
+    events::{Command, Event, Proxy},
+    navigation,
+    storage::{Language, Preferences, Profile, Theme},
+    tabs::{Id, Tabs},
+};
+use std::collections::HashMap;
+use tao::{
+    dpi::{LogicalSize, PhysicalPosition, PhysicalSize},
+    event::{Event as NativeEvent, WindowEvent},
+    event_loop::{ControlFlow, EventLoopBuilder},
+    window::{Window, WindowBuilder},
+};
+use wry::{Rect, WebContext, WebView};
+
+pub fn run() -> Result<()> {
+    let events = EventLoopBuilder::<Event>::with_user_event().build();
+    let proxy = events.create_proxy();
+    let profile = Profile::open()?;
+    let prefs = profile.read()?;
+    let window = WindowBuilder::new()
+        .with_title("Rux Browser")
+        .with_inner_size(LogicalSize::new(1080., 720.))
+        .with_min_inner_size(LogicalSize::new(480., 320.))
+        .build(&events)?;
+    let mut shell_context = WebContext::new(Some(profile.root.join("Interface")));
+    let shell = crate::shell::create(&window, &mut shell_context, &proxy)?;
+    let context = WebContext::new(Some(profile.root.join("Web")));
+    let mut app = App {
+        shell,
+        pages: HashMap::new(),
+        context,
+        _shell_context: shell_context,
+        window,
+        profile,
+        prefs,
+        tabs: Tabs::default(),
+        proxy,
+    };
+    app.tabs.add();
+    app.layout()?;
+    events.run(move |event, _, flow| {
+        *flow = ControlFlow::Wait;
+        let result = match event {
+            NativeEvent::WindowEvent {
+                event: WindowEvent::CloseRequested,
+                ..
+            } => {
+                *flow = ControlFlow::Exit;
+                Ok(())
+            }
+            NativeEvent::WindowEvent {
+                event: WindowEvent::Resized(_) | WindowEvent::ScaleFactorChanged { .. },
+                ..
+            } => app.layout(),
+            NativeEvent::UserEvent(event) => app.handle(event),
+            _ => Ok(()),
+        };
+        if result.is_err() {
+            eprintln!("Rux: operation failed");
+            if let Some(tab) = app.tabs.get_mut(app.tabs.active) {
+                tab.error = Some("operation");
+            }
+            let _ = app.layout();
+            let _ = app.render();
+        }
+    })
+}
+
+struct App {
+    shell: WebView,
+    pages: HashMap<Id, WebView>,
+    context: WebContext,
+    _shell_context: WebContext,
+    window: Window,
+    profile: Profile,
+    prefs: Preferences,
+    tabs: Tabs,
+    proxy: Proxy,
+}
+
+impl App {
+    fn handle(&mut self, event: Event) -> Result<()> {
+        match event {
+            Event::Command(command) => self.command(command)?,
+            Event::Changed(id) => {
+                if let (Some(tab), Some(view)) = (self.tabs.get_mut(id), self.pages.get(&id)) {
+                    let url = view.url()?;
+                    if navigation::allowed(&url) {
+                        tab.url = url;
+                    }
+                    (tab.back, tab.forward) = engine::history(view)?;
+                }
+            }
+            Event::Title(id, title) => {
+                if let Some(tab) = self.tabs.get_mut(id) {
+                    tab.title = title;
+                }
+            }
+            Event::Status(id, error) => {
+                if let Some(tab) = self.tabs.get_mut(id) {
+                    let resize = tab.error.is_some() != error.is_some();
+                    tab.error = error;
+                    if id == self.tabs.active && resize {
+                        self.layout()?;
+                    }
+                }
+            }
+        }
+        self.render()
+    }
+
+    fn command(&mut self, command: Command) -> Result<()> {
+        let id = self.tabs.active;
+        let mut focus_address = false;
+        match command {
+            Command::Ready => {}
+            Command::Focus => focus_address = true,
+            Command::New => {
+                self.tabs.add();
+                focus_address = true;
+            }
+            Command::CloseActive => return self.command(Command::Close { id }),
+            Command::Close { id } => {
+                self.pages.remove(&id);
+                self.tabs.close(id);
+            }
+            Command::Select { id } => self.tabs.select(id),
+            Command::Next => self.tabs.cycle(1),
+            Command::Previous => self.tabs.cycle(-1),
+            Command::Navigate { value } => {
+                let Ok(url) = navigation::resolve(&value) else {
+                    if let Some(tab) = self.tabs.get_mut(id) {
+                        tab.error = Some("invalid");
+                    }
+                    return self.layout();
+                };
+                if !self.pages.contains_key(&id) {
+                    let (_, content) = self.bounds();
+                    let view =
+                        engine::page(&self.window, &mut self.context, id, &self.proxy, content)?;
+                    view.load_url(url.as_str())?;
+                    self.pages.insert(id, view);
+                } else if let Some(page) = self.pages.get(&id) {
+                    page.load_url(url.as_str())?;
+                }
+                if let Some(tab) = self.tabs.get_mut(id) {
+                    tab.error = None;
+                }
+            }
+            Command::Back | Command::Forward | Command::Reload => {
+                if let Some(page) = self.pages.get(&id) {
+                    let (back, forward) = engine::history(page)?;
+                    match command {
+                        Command::Back if back => page.go_back()?,
+                        Command::Forward if forward => page.go_forward()?,
+                        Command::Reload => page.reload()?,
+                        _ => {}
+                    }
+                }
+            }
+            Command::Language | Command::Theme => {
+                let mut next = self.prefs;
+                match command {
+                    Command::Language => {
+                        next.language = match next.language {
+                            Language::Ru => Language::En,
+                            Language::En => Language::Ru,
+                        }
+                    }
+                    _ => {
+                        next.theme = match next.theme {
+                            Theme::System => Theme::Light,
+                            Theme::Light => Theme::Dark,
+                            Theme::Dark => Theme::System,
+                        }
+                    }
+                }
+                self.profile.save(next)?;
+                self.prefs = next;
+                return Ok(());
+            }
+        }
+        self.layout()?;
+        if focus_address {
+            self.shell.focus()?;
+            self.shell.evaluate_script("window.focusAddress()")?;
+        } else if let Some(page) = self.pages.get(&self.tabs.active) {
+            page.focus()?;
+        } else {
+            self.shell.focus()?;
+        }
+        Ok(())
+    }
+
+    fn bounds(&self) -> (Rect, Rect) {
+        let size = self.window.inner_size();
+        let error = self
+            .tabs
+            .items
+            .iter()
+            .find(|t| t.id == self.tabs.active)
+            .is_some_and(|t| t.error.is_some());
+        let header = ((if error { 122. } else { 90. }) * self.window.scale_factor()).round() as u32;
+        let split = header.min(size.height);
+        let rect = |top: u32, height| Rect {
+            position: PhysicalPosition::new(0, top as i32).into(),
+            size: PhysicalSize::new(size.width.max(1), height).into(),
+        };
+        (
+            rect(
+                0,
+                if self.pages.contains_key(&self.tabs.active) {
+                    split.max(1)
+                } else {
+                    size.height.max(1)
+                },
+            ),
+            rect(split, size.height.saturating_sub(split).max(1)),
+        )
+    }
+
+    fn layout(&self) -> Result<()> {
+        let (shell, content) = self.bounds();
+        self.shell.set_bounds(shell)?;
+        for (&id, page) in &self.pages {
+            let active = id == self.tabs.active;
+            if active {
+                page.set_bounds(content)?;
+            }
+            page.set_visible(active)?;
+        }
+        Ok(())
+    }
+
+    fn render(&self) -> Result<()> {
+        let state = serde_json::json!({ "tabs": self.tabs, "prefs": self.prefs,
+            "home": !self.pages.contains_key(&self.tabs.active) });
+        self.shell
+            .evaluate_script(&format!("window.render?.({state})"))?;
+        Ok(())
+    }
+}
