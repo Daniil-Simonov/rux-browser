@@ -1,6 +1,7 @@
 :root{color-scheme:light;--bg:#f4f4ef;--surface:#fff;--strip:#e5e7df;--ink:#21281e;--muted:#586150;--line:#cdd2c6;--accent:#b9ed72;--hover:#dfe6d7;--warn:#794423}
 :root[data-theme=dark]{color-scheme:dark;--bg:#191d18;--surface:#252b23;--strip:#10140f;--ink:#edf2e8;--muted:#acb5a6;--line:#414a3c;--hover:#343e30;--warn:#ffc59f}
 @media(prefers-color-scheme:dark){:root[data-theme=system]{color-scheme:dark;--bg:#191d18;--surface:#252b23;--strip:#10140f;--ink:#edf2e8;--muted:#acb5a6;--line:#414a3c;--hover:#343e30;--warn:#ffc59f}}
+body:has(#status:not([hidden])) :is(#home,#desk,#groupPanel,#commandPanel) { height:calc(100vh - 122px) }
 :root { --focus:#718a46; accent-color:var(--focus) }
 :root[data-theme=sand] {
   color-scheme:light; --bg:#faf3e6; --surface:#fffaf1; --strip:#ebdfc9;
@@ -27,3 +28,18 @@
 [data-palette=dark] { --sample:#303b2e; --tone:#b9ed72 }
 [data-palette=sand] { --sample:#ebdfc9; --tone:#ffc478 }
 [data-palette=ocean] { --sample:#243d56; --tone:#81daed }
+#customTheme { margin:15px 0 }
+summary { cursor:pointer; padding-block:8px; font-weight:600 }
+#colors,.editActions { display:flex; flex-wrap:wrap; gap:9px; margin-block:10px }
+#colors label { flex:1 }
+#colors input { width:42px; height:30px; border:none; background:none }
+.editActions button { padding:8px 12px; border-radius:7px; background:var(--surface); color:var(--on-panel,var(--ink)); border:1px solid var(--line) }
+#apply { color:var(--on-accent,#182114); background:var(--accent) }
+textarea { width:100%; min-height:82px; resize:vertical; border:1px solid var(--line); background:var(--surface); color:var(--on-panel,var(--ink)); border-radius:8px; padding:10px }
+[data-custom] :is(header,.strip,.chip,.tab.active,#searchbar,.links button,#dashboard button,#palettes button,#options select,.groupRow input,.groupRow select,.transfer,#commandQuery,#commandResults [aria-selected=true]) {color:var(--on-panel)}
+[data-custom] :is(#bar,#status) {color:var(--ink)}
+[data-custom] :is(.go,#groupSubmit,#pin[aria-pressed=true],.transfer .save) {color:var(--on-accent)}
+[data-custom] :is(#dashList small,.transfer p,#commandResults [aria-selected=true] small) {color:inherit}
+[data-custom] button:enabled:hover {color:var(--on-panel)}
+[data-custom] header .mark {background:var(--on-panel)}
+[data-custom] input::placeholder { color:currentColor; opacity:.75 }

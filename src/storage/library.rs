@@ -15,7 +15,7 @@ pub struct Entry {
     id: i64,
     url: String,
     title: String,
-    created: i64,
+    created: Option<i64>,
 }
 
 pub const PAGE_SIZE: usize = 50;
@@ -107,9 +107,11 @@ impl Profile {
             return Ok(());
         }
         let sql = match list {
-            Collection::History => "INSERT INTO visits(url,title) VALUES (?1,?2)",
+            Collection::History => {
+                "INSERT INTO visits(url,title,created) VALUES (?1,?2,unixepoch())"
+            }
             Collection::Bookmarks => {
-                "INSERT INTO bookmarks(url,title) VALUES (?1,?2)
+                "INSERT INTO bookmarks(url,title,created) VALUES (?1,?2,unixepoch())
                 ON CONFLICT(url) DO UPDATE SET title=excluded.title"
             }
         };
@@ -181,6 +183,21 @@ mod tests {
         assert!(find(&p.db, "  ").unwrap().is_empty());
     }
 
+    #[test]
+    fn missing_timestamp_keeps_the_rest_of_history_readable() {
+        let db = Connection::open_in_memory().unwrap();
+        db.execute_batch(
+            "CREATE TABLE visits(id INTEGER PRIMARY KEY,url TEXT,title TEXT,created INTEGER);
+            INSERT INTO visits VALUES(1,'https://a.org/','Older',NULL); PRAGMA user_version=4;",
+        )
+        .unwrap();
+        let p = Profile::init(db, Default::default()).unwrap();
+        p.record(Collection::History, "https://b.org/", "Later")
+            .unwrap();
+        let rows = p.entries(Collection::History, 0).unwrap();
+        assert!(rows[0].created.is_some());
+        assert_eq!(rows[1].created, None);
+    }
     #[test]
     fn migrate_v1_and_manage_lists() {
         let db = Connection::open_in_memory().unwrap();

@@ -56,6 +56,9 @@ pub enum Command {
     SetTheme {
         theme: crate::storage::Theme,
     },
+    Colors {
+        colors: crate::storage::Colors,
+    },
     Theme,
     Language,
 }

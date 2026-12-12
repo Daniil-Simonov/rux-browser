@@ -285,14 +285,26 @@ impl App {
                     }
                 }
             }
-            Command::Language | Command::Theme | Command::SetTheme { .. } => {
-                let mut next = self.prefs;
+            Command::Language
+            | Command::Theme
+            | Command::SetTheme { .. }
+            | Command::Colors { .. } => {
+                let mut next = self.prefs.clone();
+                if !matches!(command, Command::Language) {
+                    next.colors = None;
+                }
                 match command {
                     Command::Language => {
                         next.language = match next.language {
                             Language::Ru => Language::En,
                             Language::En => Language::Ru,
                         }
+                    }
+                    Command::Colors { colors } => {
+                        if !colors.valid() {
+                            return Err("invalid palette".into());
+                        }
+                        next.colors = Some(colors);
                     }
                     Command::SetTheme { theme } => next.theme = theme,
                     _ => {
@@ -303,7 +315,7 @@ impl App {
                         }
                     }
                 }
-                self.profile.save(next)?;
+                self.profile.save(&next)?;
                 self.prefs = next;
                 return Ok(());
             }

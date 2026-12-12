@@ -7,8 +7,29 @@ use rusqlite::{Connection, TransactionBehavior, params};
 use serde::Serialize;
 use std::{error::Error, fs, path::PathBuf};
 
-#[derive(Clone, Copy, Serialize, PartialEq, Eq, Debug)]
+#[derive(Clone, Serialize, serde::Deserialize, PartialEq, Eq, Debug)]
+#[serde(deny_unknown_fields)]
+pub struct Colors {
+    pub accent: String,
+    pub background: String,
+    pub panel: String,
+}
+
+impl Colors {
+    pub fn valid(&self) -> bool {
+        [&self.accent, &self.background, &self.panel]
+            .iter()
+            .all(|s| {
+                s.len() == 7
+                    && s.starts_with('#')
+                    && s.as_bytes()[1..].iter().all(u8::is_ascii_hexdigit)
+            })
+    }
+}
+
+#[derive(Clone, Serialize, PartialEq, Eq, Debug)]
 pub struct Preferences {
+    pub colors: Option<Colors>,
     pub language: Language,
     pub theme: Theme,
 }
@@ -35,7 +56,7 @@ pub struct Profile {
     _instance: Option<fs::File>,
 }
 
-const SCHEMA_VERSION: i32 = 3;
+const SCHEMA_VERSION: i32 = 4;
 
 fn migrate(db: &mut Connection) -> Result<(), Box<dyn Error>> {
     // Take the write lock before reading the version so two starts cannot race.
@@ -64,6 +85,13 @@ fn migrate(db: &mut Connection) -> Result<(), Box<dyn Error>> {
         tx.execute_batch("CREATE TABLE startup (id INTEGER PRIMARY KEY CHECK(id=1), search TEXT NOT NULL, restore INTEGER NOT NULL, session TEXT);
             INSERT INTO startup VALUES (1,'DuckDuckGo',1,NULL);")?;
         tx.pragma_update(None, "user_version", 3)?;
+    }
+    if version < 4 {
+        tx.execute_batch(
+            "ALTER TABLE preferences ADD COLUMN colors TEXT;
+                          ALTER TABLE preferences ADD COLUMN dashboard TEXT;",
+        )?;
+        tx.pragma_update(None, "user_version", 4)?;
     }
     tx.commit()?;
     Ok(())
@@ -102,12 +130,17 @@ impl Profile {
 
     pub fn read(&self) -> rusqlite::Result<Preferences> {
         self.db.query_row(
-            "SELECT language, theme FROM preferences WHERE id=1",
+            "SELECT language, theme, colors FROM preferences WHERE id=1",
             [],
             |row| {
                 let language: String = row.get(0)?;
                 let theme: String = row.get(1)?;
+                let raw: Option<String> = row.get(2)?;
                 Ok(Preferences {
+                    colors: raw
+                        .as_deref()
+                        .and_then(|s| serde_json::from_str::<Colors>(s).ok())
+                        .filter(Colors::valid),
                     language: if language == "en" {
                         Language::En
                     } else {
@@ -125,9 +158,9 @@ impl Profile {
         )
     }
 
-    pub fn save(&self, prefs: Preferences) -> rusqlite::Result<()> {
+    pub fn save(&self, prefs: &Preferences) -> rusqlite::Result<()> {
         self.db.execute(
-            "UPDATE preferences SET language=?1, theme=?2 WHERE id=1",
+            "UPDATE preferences SET language=?1, theme=?2,colors=?3 WHERE id=1",
             params![
                 match prefs.language {
                     Language::Ru => "ru",
@@ -139,7 +172,11 @@ impl Profile {
                     Theme::Ocean => "ocean",
                     Theme::Light => "light",
                     Theme::System => "system",
-                }
+                },
+                prefs
+                    .colors
+                    .as_ref()
+                    .map(|colors| serde_json::json!(colors).to_string())
             ],
         )?;
         Ok(())
@@ -171,7 +208,8 @@ mod tests {
             reopened.read().unwrap(),
             Preferences {
                 language: Language::En,
-                theme: Theme::Dark
+                theme: Theme::Dark,
+                colors: None
             }
         );
     }
@@ -219,7 +257,8 @@ mod tests {
             Theme::Sand,
             Theme::Ocean,
         ] {
-            p.save(Preferences {
+            p.save(&Preferences {
+                colors: None,
                 language: Language::En,
                 theme,
             })
@@ -242,6 +281,29 @@ mod tests {
     }
 
     #[test]
+    fn migrate_v3_colors_and_reject_invalid_json() {
+        let db = Connection::open_in_memory().unwrap();
+        db.execute_batch(
+            "CREATE TABLE preferences(id INTEGER PRIMARY KEY,language TEXT,theme TEXT);
+           INSERT INTO preferences VALUES(1,'en','ocean'); PRAGMA user_version=3;",
+        )
+        .unwrap();
+        let p = Profile::init(db, PathBuf::new()).unwrap();
+        assert_eq!(p.read().unwrap().theme, Theme::Ocean);
+        p.db.execute(
+            "UPDATE preferences SET colors=?1",
+            [r##"{"background":"#000000","panel":"#123456","accent":"url(file:)"}"##],
+        )
+        .unwrap();
+        assert_eq!(p.read().unwrap().colors, None);
+        assert!(
+            serde_json::from_str::<Colors>(
+                r##"{"background":"#000000","panel":"#123456","accent":"#abcdef","script":0}"##
+            )
+            .is_err()
+        );
+    }
+    #[test]
     fn preferences_round_trip() {
         let profile = Profile::init(Connection::open_in_memory().unwrap(), PathBuf::new()).unwrap();
         assert_eq!(schema_version(&profile.db), SCHEMA_VERSION);
@@ -249,14 +311,20 @@ mod tests {
             profile.read().unwrap(),
             Preferences {
                 language: Language::Ru,
-                theme: Theme::System
+                theme: Theme::System,
+                colors: None
             }
         );
         let prefs = Preferences {
             language: Language::En,
             theme: Theme::Dark,
+            colors: Some(Colors {
+                accent: "#111111".into(),
+                background: "#222222".into(),
+                panel: "#333333".into(),
+            }),
         };
-        profile.save(prefs).unwrap();
+        profile.save(&prefs).unwrap();
         assert_eq!(prefs, profile.read().unwrap());
     }
 }

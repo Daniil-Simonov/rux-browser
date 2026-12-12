@@ -1,3 +1,4 @@
+import { renderTheme } from './themes.js';
 import { renderCommands } from './commands.js';
 import { renderDashboard } from './dashboard.js';
 import { renderTabs } from './tabs.js';
@@ -15,7 +16,7 @@ Object.assign(strings.ru,{sand:'Песок',ocean:'Океан'});
 Object.assign(strings.en,{sand:'Sand',ocean:'Ocean'});
 const palettes = document.querySelectorAll('[data-palette]');
 for (const button of palettes) {
- button.onclick = () => send('setTheme',{theme:button.dataset.palette});
+ button.onclick = () => { byId('cancelTheme').click(); send('setTheme',{theme:button.dataset.palette}); };
 }
 byId('settings').onclick=()=>send('settings');
 byId('restore').onchange=e=>send('setRestore',{enabled:e.target.checked});
@@ -126,7 +127,7 @@ function drawLibrary(data,l,settings,startup,downloads) {
  for(const entry of data.rows){
    const row=document.createElement('div'), open=document.createElement('button'), title=document.createElement('strong'), detail=document.createElement('small'), remove=document.createElement('button');
    row.className='entry'; open.className='openEntry'; title.textContent=entry.title||entry.url;
-   detail.textContent=new Date(entry.created*1000).toLocaleString(document.documentElement.lang)+' · '+entry.url;
+   detail.textContent=(entry.created==null?'':new Date(entry.created*1000).toLocaleString(document.documentElement.lang)+' · ')+entry.url;
    open.append(title,detail);open.onclick=()=>send('navigate',{value:entry.url});
    remove.textContent='×';label(remove,l.remove);remove.onclick=()=>send('removeEntry',{id:entry.id});
    row.append(open,remove);fragment.append(row);
@@ -162,9 +163,10 @@ window.render = ({tabs,prefs,home,library,settings,startup,downloads,groupsOpen,
  for (const id of ['new','back','forward','reload','language','submit']) label(byId(id),l[id]);
  if (settings) for (const button of palettes) {
    button.textContent = l[button.dataset.palette];
-   button.setAttribute('aria-pressed',String(prefs.theme===button.dataset.palette));
+   button.setAttribute('aria-pressed',String(!prefs.colors && prefs.theme===button.dataset.palette));
  }
- label(byId('theme'), l.theme + ' · ' + l[prefs.theme]);
+ const custom = renderTheme({prefs,settings,byId,send});
+ label(byId('theme'), l.theme + ' · ' + (custom||l[prefs.theme]));
  byId('language').textContent = prefs.language === 'ru' ? 'EN' : 'RU';
  for (const field of ['address','query']) { byId(field).placeholder = l[field]; label(byId(field),l[field]); }
  byId('quick').textContent = l.quick;
