@@ -24,3 +24,26 @@
   .links { flex-wrap:wrap }
   .links button { min-width:126px }
 }
+
+
+#home { background-color:var(--bg); background-image:radial-gradient(var(--line) .65px,transparent .8px),linear-gradient(140deg,color-mix(in srgb,var(--tint,var(--bg)) 32%,var(--bg)),var(--bg) 80%); background-size:18px 18px,100% 100% }
+#widgetEditor { margin-top:18px; font-size:13px }
+#widgetEditor summary { color:var(--muted) }
+#widgetControls>div, #widgetEditor label, #widget-clock, #noteStatus { display:flex; align-items:center; gap:9px }
+#widgetControls>div { padding:5px 0; border-bottom:1px solid var(--line) }
+#widgetControls label { flex:1 }
+#widgetEditor input { flex:none }
+#widgetControls button { font-size:18px; border-radius:6px; padding:4px 11px }
+#widget-clock { margin-top:22px; gap:18px; flex-wrap:wrap }
+#clockTime { font-size:32px; font-weight:600; font-variant-numeric:tabular-nums }
+#clockDate, #noteStatus { color:var(--muted) }
+.dashEntries { display:grid; grid-template-columns:repeat(auto-fit,minmax(160px,1fr)); gap:6px }
+.dashEntries button {
+  overflow:hidden; white-space:nowrap; text-overflow:ellipsis; padding:11px; text-align:left;
+  color:var(--on-panel,var(--ink)); background:var(--surface); border-radius:8px;
+  border:1px solid var(--line); unicode-bidi:isolate;
+}
+#dashNote { font:inherit; min-height:110px }
+#dashTint { width:52px; padding:1px; border:none; background:none }
+#home:has(#widgetGrid>section:nth-child(3):not([hidden])) .hero { width:40px;height:40px }
+#home:has(#widgetGrid>section:nth-child(3):not([hidden])) h1 { font-size:56px }

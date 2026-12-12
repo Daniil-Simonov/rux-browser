@@ -24,12 +24,14 @@
 <div class="start">
 <div class="brand"><span class="mark hero" aria-hidden="true"></span><h1>Rux<span>.</span></h1></div>
 <form id="searchbar"><span class="glass" aria-hidden="true"></span><input id="query" autocomplete="off" spellcheck="false" maxlength="8192"><button id="submit" class="go">→</button></form>
-<h2 id="quick"></h2>
+<div id="widgetGrid">
+<section id="widget-quick"><h2 id="quick"></h2>
 <div class="links">
 <button data-url="https://www.wikipedia.org/"><b class="tile wiki">W</b>Wikipedia<span>↗</span></button>
 <button data-url="https://developer.mozilla.org/"><b class="tile mdn">M</b>MDN Web Docs<span>↗</span></button>
 <button data-url="https://codeberg.org/"><b class="tile code">⌁</b>Codeberg<span>↗</span></button>
 </div>
+</section>
 <section id="dashboard" aria-labelledby="dashboardTitle">
 <h2 id="dashboardTitle">Rux Dashboard</h2>
 <div class="dashActions">
@@ -40,6 +42,18 @@
 </div>
 <div id="dashList" hidden></div>
 </section>
+<section id="widget-clock" hidden><time id="clockTime"></time><span id="clockDate"></span></section>
+<section id="widget-favorites" hidden><h2></h2><div class="dashEntries"></div></section>
+<section id="widget-recent" hidden><h2></h2><div class="dashEntries"></div></section>
+<section id="widget-note" hidden><h2></h2><textarea id="dashNote" maxlength="4000" spellcheck="false"></textarea>
+<div class="editActions"><button id="saveNote"></button><span id="noteStatus" role="status"></span></div></section>
+</div>
+<details id="widgetEditor">
+<summary id="widgetHeading"></summary>
+<div id="widgetControls"></div>
+<div class="editActions"><label><input id="useTint" type="checkbox"> <span id="tintLabel"></span></label>
+<input id="dashTint" type="color" value="#529adc"><button id="applyTint"></button></div>
+</details>
 </div>
 </main>
 <section id="commandPanel" hidden aria-labelledby="commandTitle">

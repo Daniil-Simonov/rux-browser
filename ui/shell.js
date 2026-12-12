@@ -1,3 +1,4 @@
+import { renderWidgets } from './widgets.js';
 import { renderTheme } from './themes.js';
 import { renderCommands } from './commands.js';
 import { renderDashboard } from './dashboard.js';
@@ -154,6 +155,7 @@ window.render = ({tabs,prefs,home,library,settings,startup,downloads,groupsOpen,
  document.documentElement.lang = prefs.language; document.documentElement.dataset.theme = prefs.theme;
  byId('home').hidden = !home || commandsOpen || groupsOpen || !!library || settings || !!downloads;
  renderCommands({open:commandsOpen,tabs,l,language:prefs.language,send,byId,label});
+ renderWidgets({visible:!byId('home').hidden,language:prefs.language,l,byId,send});
  renderDashboard({tabs,visible:!byId('home').hidden,language:prefs.language,l,byId,send});
  drawLibrary(library,l,settings,startup,downloads);byId('bookmark').disabled=!t.url;
  for(const id of ['library','bookmark','dismiss','nextPage','prevPage']) label(byId(id),l[id]);

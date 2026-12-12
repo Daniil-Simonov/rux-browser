@@ -1,3 +1,5 @@
+mod dashboard;
+pub use dashboard::Dashboard;
 mod library;
 mod session;
 pub use library::{Collection, PAGE_SIZE};

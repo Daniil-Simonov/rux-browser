@@ -112,6 +112,14 @@ impl App {
                 }
                 return Ok(());
             }
+            Event::Command(Command::Dashboard { save }) => {
+                if self.panel.is_none() && !self.pages.contains_key(&self.tabs.active) {
+                    let result = self.profile.dashboard_view(save)?;
+                    self.shell
+                        .evaluate_script(&format!("window.updateDashboard?.({result})"))?;
+                }
+                return Ok(());
+            }
             Event::Command(Command::Find { query }) => {
                 if matches!(self.panel, Some(Panel::Palette)) && query.len() <= 640 {
                     self.search.send(query)?;
@@ -233,7 +241,7 @@ impl App {
                     }
                 }
             }
-            Command::Ready | Command::Find { .. } => {}
+            Command::Ready | Command::Find { .. } | Command::Dashboard { .. } => {}
             Command::Focus => focus_address = true,
             Command::New => {
                 self.panel = None;
