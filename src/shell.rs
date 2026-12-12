@@ -27,6 +27,13 @@ pub fn create(window: &Window, context: &mut WebContext, proxy: &Proxy) -> Resul
                     "text/javascript; charset=utf-8",
                     include_bytes!("../ui/shell.js"),
                 )),
+                (Some("localhost"), "/tabs.js") => Some((
+                    "text/javascript; charset=utf-8",
+                    include_bytes!("../ui/tabs.js"),
+                )),
+                (Some("localhost"), "/tabs.css") => {
+                    Some(("text/css; charset=utf-8", include_bytes!("../ui/tabs.css")))
+                }
                 _ => None,
             };
             let (kind, bytes) = resource.unwrap_or(("text/plain", b""));

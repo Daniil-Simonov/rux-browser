@@ -200,7 +200,12 @@ mod tests {
         let mut reopened = Tabs::restore(serde_json::from_str(&data).unwrap());
         assert_eq!(saved, reopened.session());
         assert_eq!(reopened.active_url(), Some("https://c.org/"));
-        reopened.apply_group(Remove { id: 2 });
+        let message = r#"{"op":"group","action":{"kind":"remove","id":2}}"#;
+        let crate::events::Command::Group { action } = serde_json::from_str(message).unwrap()
+        else {
+            panic!("expected a group command")
+        };
+        reopened.apply_group(action);
         assert_eq!(reopened.items.len(), 4);
         assert_eq!(reopened.items[2].group, None);
         assert_eq!(reopened.items[1].group, Some(1));

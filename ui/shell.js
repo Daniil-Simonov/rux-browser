@@ -1,4 +1,4 @@
-'use strict';
+import { renderTabs } from './tabs.js';
 const byId = id => document.getElementById(id);
 const send = (op, args = {}) => window.ipc.postMessage(JSON.stringify({op, ...args}));
 const strings = {
@@ -129,7 +129,7 @@ function drawLibrary(data,l,settings,startup,downloads) {
 Object.assign(strings.ru,{pin:'Закрепить вкладку',unpin:'Открепить вкладку',pinned:'Закреплена'});
 Object.assign(strings.en,{pin:'Pin tab',unpin:'Unpin tab',pinned:'Pinned'});
 byId('pin').onclick=()=>send('togglePin');
-let active, dirty = false, previousTabs = '';
+let active, dirty = false;
 const address = byId('address');
 address.oninput = () => { dirty = true; };
 address.onblur = () => { dirty = false; if (address.dataset.url !== undefined) address.value = address.dataset.url; };
@@ -140,30 +140,10 @@ for (const [form, field] of [['bar','address'],['searchbar','query']]) {
 }
 for (const link of document.querySelectorAll('[data-url]')) link.onclick = () => send('navigate',{value:link.dataset.url});
 function label(el, text) { el.title = text; el.setAttribute('aria-label', text); }
-function drawTabs(tabs, l) {
- const key = JSON.stringify([tabs.active, l.new, tabs.items.map(t => [t.id,t.title,t.url,t.pinned])]);
- if (key === previousTabs) return;
- previousTabs = key;
- const strip = byId('tabs');
- const fragment = document.createDocumentFragment();
- for (const t of tabs.items) {
-   const box = document.createElement('div'), select = document.createElement('button'), close = document.createElement('button');
-   box.className = t.id === tabs.active ? 'tab active' : 'tab';
-   box.classList.toggle('pinned',t.pinned);
-   select.setAttribute('role','tab'); select.setAttribute('aria-selected', String(t.id === tabs.active));
-   select.textContent = t.title || t.url || l.new; select.title = (t.pinned?l.pinned+' · ':'')+select.textContent;
-   select.setAttribute('aria-label',select.title);
-   select.onclick = () => send('select',{id:t.id});
-   close.textContent = '×'; label(close, l.close); close.onclick = () => send('close',{id:t.id});
-   box.append(select,close); fragment.append(box);
- }
- strip.replaceChildren(fragment);
- strip.querySelector('.active')?.scrollIntoView({block:'nearest',inline:'nearest'});
-}
-window.render = ({tabs,prefs,home,library,settings,startup,downloads}) => {
+window.render = ({tabs,prefs,home,library,settings,startup,downloads,groupsOpen}) => {
  const t = tabs.items.find(t => t.id === tabs.active), l = strings[prefs.language];
  document.documentElement.lang = prefs.language; document.documentElement.dataset.theme = prefs.theme;
- byId('home').hidden = !home || !!library || settings || !!downloads;
+ byId('home').hidden = !home || groupsOpen || !!library || settings || !!downloads;
  drawLibrary(library,l,settings,startup,downloads);byId('bookmark').disabled=!t.url;
  for(const id of ['library','bookmark','dismiss','nextPage','prevPage']) label(byId(id),l[id]);
  if (active !== t.id) { dirty = false; byId('query').value = ''; }
@@ -181,6 +161,6 @@ window.render = ({tabs,prefs,home,library,settings,startup,downloads}) => {
  label(byId('query'),byId('query').placeholder);
  label(byId('pin'),(t.pinned?l.unpin:l.pin)+' (Ctrl+Shift+P)');
  byId('pin').setAttribute('aria-pressed',String(t.pinned));
- drawTabs(tabs,l);
+ renderTabs({tabs,groupsOpen,language:prefs.language,l,byId,send,label});
 };
 send('ready');

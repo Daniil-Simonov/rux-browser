@@ -5,10 +5,11 @@
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Rux Browser</title>
 <link rel="stylesheet" href="/shell.css">
+<link rel="stylesheet" href="/tabs.css">
 </head>
 <body>
 <header>
-<div class="strip"><span class="mark small" aria-hidden="true"></span><div id="tabs" role="tablist"></div><button id="new" class="icon">＋</button><button id="pin" class="icon"><span aria-hidden="true"></span></button></div>
+<div class="strip"><span class="mark small" aria-hidden="true"></span><div id="tabs" role="tablist"></div><button id="new" class="icon">＋</button><button id="groups" class="icon">▤</button><button id="pin" class="icon"><span aria-hidden="true"></span></button></div>
 <div class="tools">
 <button id="back" class="icon">←</button><button id="forward" class="icon">→</button><button id="reload" class="icon">↻</button>
 <form id="bar"><span class="glass" aria-hidden="true"></span><input id="address" autocomplete="off" spellcheck="false" maxlength="8192"></form>
@@ -28,6 +29,19 @@
 </div>
 </div>
 </main>
+<section id="groupPanel" hidden aria-labelledby="groupHeading">
+<div class="groupRow"><h1 id="groupHeading"></h1><button id="groupClose" class="icon">×</button></div>
+<p id="groupInfo"></p>
+<form id="groupForm" class="groupRow">
+<input id="groupName" autocomplete="off" maxlength="40" required>
+<select id="groupColor"></select>
+<button id="groupSubmit" class="primary"></button>
+<button id="groupReset" type="button" hidden>×</button>
+</form>
+<div id="groupList"></div>
+<h2 id="moveHeading"></h2>
+<div id="moveList"></div>
+</section>
 <section id="desk" hidden aria-labelledby="deskTitle">
 <div class="deskNav"><button id="history"></button><button id="bookmarks"></button><button id="downloads"></button><button id="settings"></button><button id="dismiss" class="icon">×</button></div>
 <h1 id="deskTitle"></h1><div id="rows"></div>
@@ -38,5 +52,5 @@
 </div>
 <div class="paging" id="paging"><button id="prevPage">←</button><button id="nextPage">→</button></div>
 </section>
-<script src="/shell.js"></script>
+<script type="module" src="/shell.js"></script>
 </body></html>
