@@ -1,4 +1,4 @@
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 
 pub type Id = u64;
 
@@ -19,7 +19,43 @@ pub struct Tabs {
     next: Id,
 }
 
+#[derive(Serialize, Deserialize, PartialEq, Eq, Clone, Default, Debug)]
+pub struct Session {
+    urls: Vec<String>,
+    active: usize,
+}
+
 impl Tabs {
+    pub fn session(&self) -> Session {
+        Session {
+            urls: self.items.iter().map(|t| t.url.clone()).collect(),
+            active: self
+                .items
+                .iter()
+                .position(|t| t.id == self.active)
+                .unwrap_or(0),
+        }
+    }
+    pub fn restore(session: Session) -> Self {
+        let mut tabs = Self::default();
+        for url in session.urls {
+            let id = tabs.add();
+            if crate::navigation::allowed(&url) {
+                tabs.get_mut(id).unwrap().url = url;
+            }
+        }
+        if tabs.items.is_empty() {
+            tabs.add();
+        }
+        tabs.active = tabs.items[session.active.min(tabs.items.len() - 1)].id;
+        tabs
+    }
+    pub fn active_url(&self) -> Option<&str> {
+        self.items
+            .iter()
+            .find(|t| t.id == self.active && !t.url.is_empty())
+            .map(|t| t.url.as_str())
+    }
     pub fn add(&mut self) -> Id {
         self.next += 1;
         self.active = self.next;

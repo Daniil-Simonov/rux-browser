@@ -6,6 +6,13 @@ use tao::event_loop::EventLoopProxy;
 #[serde(tag = "op", rename_all = "camelCase", deny_unknown_fields)]
 pub enum Command {
     Ready,
+    Settings,
+    SetSearch {
+        engine: crate::navigation::Search,
+    },
+    SetRestore {
+        enabled: bool,
+    },
     Library {
         list: crate::storage::Collection,
         page: u32,

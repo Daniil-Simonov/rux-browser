@@ -1,4 +1,28 @@
+use serde::{Deserialize, Serialize};
 use url::Url;
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Search {
+    DuckDuckGo,
+    Google,
+    Bing,
+}
+impl Search {
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::DuckDuckGo => "DuckDuckGo",
+            Self::Google => "Google",
+            Self::Bing => "Bing",
+        }
+    }
+    fn endpoint(self) -> &'static str {
+        match self {
+            Self::DuckDuckGo => "https://duckduckgo.com/",
+            Self::Google => "https://www.google.com/search",
+            Self::Bing => "https://www.bing.com/search",
+        }
+    }
+}
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum AddressError {
@@ -16,7 +40,7 @@ pub fn allowed(address: &str) -> bool {
     })
 }
 
-pub fn resolve(input: &str) -> Result<Url, AddressError> {
+pub fn resolve(input: &str, engine: Search) -> Result<Url, AddressError> {
     let value = input.trim();
     if value.is_empty() {
         return Err(AddressError::Empty);
@@ -46,8 +70,7 @@ pub fn resolve(input: &str) -> Result<Url, AddressError> {
     if Url::parse(value).is_ok() || value.starts_with("//") {
         return Err(AddressError::Scheme);
     }
-    Url::parse_with_params("https://duckduckgo.com/", &[("q", value)])
-        .map_err(|_| AddressError::Invalid)
+    Url::parse_with_params(engine.endpoint(), &[("q", value)]).map_err(|_| AddressError::Invalid)
 }
 
 #[cfg(test)]
@@ -61,14 +84,18 @@ mod tests {
             ("[::1]:8000", "https://[::1]:8000/"),
             (" HTTP://Example.org ", "http://example.org/"),
         ] {
-            assert_eq!(resolve(input).unwrap().as_str(), expected);
+            assert_eq!(
+                resolve(input, Search::DuckDuckGo).unwrap().as_str(),
+                expected
+            );
         }
     }
 
     #[test]
     fn search_is_encoded_once() {
         let value = "язык Rust & C++ #1";
-        let result = resolve(value).unwrap();
+        let result = resolve(value, Search::Google).unwrap();
+        assert_eq!(result.host_str(), Some("www.google.com"));
         assert_eq!(result.query_pairs().next().unwrap().1, value);
         assert!(result.fragment().is_none());
     }
@@ -85,7 +112,7 @@ mod tests {
             "about:blank",
             "",
         ] {
-            assert!(resolve(address).is_err(), "{address}");
+            assert!(resolve(address, Search::Bing).is_err(), "{address}");
             assert!(!allowed(address));
         }
     }

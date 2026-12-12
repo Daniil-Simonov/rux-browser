@@ -7,6 +7,11 @@ const strings = {
 };
 Object.assign(strings.ru,{history:'История',bookmarks:'Закладки',bookmark:'Добавить в закладки',library:'Библиотека',dismiss:'Закрыть панель',remove:'Удалить запись',empty:'Записей пока нет',prevPage:'Предыдущая страница',nextPage:'Следующая страница'});
 Object.assign(strings.en,{history:'History',bookmarks:'Bookmarks',bookmark:'Add bookmark',library:'Library',dismiss:'Close panel',remove:'Remove entry',empty:'No entries yet',prevPage:'Previous page',nextPage:'Next page'});
+Object.assign(strings.ru,{settings:'Настройки',engineLabel:'Поисковая система',restoreLabel:'Восстанавливать вкладки при запуске'});
+Object.assign(strings.en,{settings:'Settings',engineLabel:'Search engine',restoreLabel:'Restore tabs on startup'});
+byId('settings').onclick=()=>send('settings');
+byId('restore').onchange=e=>send('setRestore',{enabled:e.target.checked});
+byId('searchEngine').onchange=e=>send('setSearch',{engine:e.target.value});
 let currentList = null;
 const openList = (list,page=0) => send('library',{list,page});
 for(const list of ['history','bookmarks']) byId(list).onclick=()=>openList(list);
@@ -15,14 +20,20 @@ byId('dismiss').onclick=()=>send('dismiss');
 byId('bookmark').onclick=()=>send('bookmark');
 byId('prevPage').onclick=()=>openList(currentList.list,currentList.page-1);
 byId('nextPage').onclick=()=>openList(currentList.list,currentList.page+1);
-function drawLibrary(data,l) {
+function drawLibrary(data,l,settings,startup) {
  currentList=data;
- byId('desk').hidden=!data;
- if(!data) return;
- byId('deskTitle').textContent=l[data.list];
+ byId('desk').hidden=!data && !settings;
+ if(!data && !settings) return;
+ byId('deskTitle').textContent=l[settings?'settings':data.list];
+ byId('rows').hidden=!data;byId('paging').hidden=!data;
+ byId('options').hidden=!settings;byId('settings').textContent=l.settings;
+ byId('settings').setAttribute('aria-pressed',String(settings));
+ for(const name of ['engineLabel','restoreLabel']) byId(name).textContent=l[name];
+ byId('restore').checked=startup.restore;byId('searchEngine').value=startup.search;
  for(const list of ['history','bookmarks']) {
-   byId(list).textContent=l[list]; byId(list).setAttribute('aria-pressed',String(list===data.list));
+   byId(list).textContent=l[list]; byId(list).setAttribute('aria-pressed',String(list===data?.list));
  }
+ if(!data) return;
  const fragment=document.createDocumentFragment();
  for(const entry of data.rows){
    const row=document.createElement('div'), open=document.createElement('button'), title=document.createElement('strong'), detail=document.createElement('small'), remove=document.createElement('button');
@@ -64,11 +75,11 @@ function drawTabs(tabs, l) {
  strip.replaceChildren(fragment);
  strip.querySelector('.active')?.scrollIntoView({block:'nearest',inline:'nearest'});
 }
-window.render = ({tabs,prefs,home,library}) => {
+window.render = ({tabs,prefs,home,library,settings,startup}) => {
  const t = tabs.items.find(t => t.id === tabs.active), l = strings[prefs.language];
  document.documentElement.lang = prefs.language; document.documentElement.dataset.theme = prefs.theme;
- byId('home').hidden = !home || !!library;
- drawLibrary(library,l);byId('bookmark').disabled=!t.url;
+ byId('home').hidden = !home || !!library || settings;
+ drawLibrary(library,l,settings,startup);byId('bookmark').disabled=!t.url;
  for(const id of ['library','bookmark','dismiss','nextPage','prevPage']) label(byId(id),l[id]);
  if (active !== t.id) { dirty = false; byId('query').value = ''; }
  active = t.id; address.dataset.url = t.url;
@@ -80,6 +91,9 @@ window.render = ({tabs,prefs,home,library}) => {
  byId('quick').textContent = l.quick;
  byId('back').disabled = !t.back; byId('forward').disabled = !t.forward; byId('reload').disabled = home;
  byId('status').textContent = l[t.error] || ''; byId('status').hidden = !t.error;
+ const engineName={duckduckgo:'DuckDuckGo',google:'Google',bing:'Bing'}[startup.search];
+ byId('query').placeholder=l.query.replace('DuckDuckGo',engineName);
+ label(byId('query'),byId('query').placeholder);
  drawTabs(tabs,l);
 };
 send('ready');

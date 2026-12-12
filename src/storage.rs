@@ -1,5 +1,7 @@
 mod library;
+mod session;
 pub use library::{Collection, PAGE_SIZE};
+pub use session::Startup;
 
 use rusqlite::{Connection, TransactionBehavior, params};
 use serde::Serialize;
@@ -28,9 +30,10 @@ pub enum Theme {
 pub struct Profile {
     pub root: PathBuf,
     db: Connection,
+    _instance: Option<fs::File>,
 }
 
-const SCHEMA_VERSION: i32 = 2;
+const SCHEMA_VERSION: i32 = 3;
 
 fn migrate(db: &mut Connection) -> Result<(), Box<dyn Error>> {
     // Take the write lock before reading the version so two starts cannot race.
@@ -55,6 +58,11 @@ fn migrate(db: &mut Connection) -> Result<(), Box<dyn Error>> {
             CREATE TABLE bookmarks (id INTEGER PRIMARY KEY, url TEXT NOT NULL UNIQUE, title TEXT NOT NULL, created INTEGER NOT NULL DEFAULT (unixepoch()));")?;
         tx.pragma_update(None, "user_version", 2)?;
     }
+    if version < 3 {
+        tx.execute_batch("CREATE TABLE startup (id INTEGER PRIMARY KEY CHECK(id=1), search TEXT NOT NULL, restore INTEGER NOT NULL, session TEXT);
+            INSERT INTO startup VALUES (1,'DuckDuckGo',1,NULL);")?;
+        tx.pragma_update(None, "user_version", 3)?;
+    }
     tx.commit()?;
     Ok(())
 }
@@ -66,14 +74,28 @@ impl Profile {
             .ok_or("Missing application directory")?
             .join("RuxData");
         fs::create_dir_all(&root)?;
+        let lock = fs::File::options()
+            .read(true)
+            .write(true)
+            .create(true)
+            .truncate(false)
+            .open(root.join("instance.lock"))?;
+        lock.try_lock()
+            .map_err(|e| format!("Не удалось занять профиль Rux. Возможно, он уже открыт. {e}"))?;
         let db = Connection::open(root.join("settings.sqlite3"))?;
-        Self::init(db, root)
+        let mut profile = Self::init(db, root)?;
+        profile._instance = Some(lock);
+        Ok(profile)
     }
 
     fn init(mut db: Connection, root: PathBuf) -> Result<Self, Box<dyn Error>> {
         db.busy_timeout(std::time::Duration::from_secs(3))?;
         migrate(&mut db)?;
-        Ok(Self { db, root })
+        Ok(Self {
+            db,
+            root,
+            _instance: None,
+        })
     }
 
     pub fn read(&self) -> rusqlite::Result<Preferences> {

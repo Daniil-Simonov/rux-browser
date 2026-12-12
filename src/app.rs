@@ -2,8 +2,8 @@ use crate::{
     engine::{self, Result},
     events::{Command, Event, Proxy},
     navigation,
-    storage::{Collection, Language, Preferences, Profile, Theme},
-    tabs::{Id, Tabs},
+    storage::{Collection, Language, Preferences, Profile, Startup, Theme},
+    tabs::{Id, Session, Tabs},
 };
 use std::collections::HashMap;
 use tao::{
@@ -19,6 +19,8 @@ pub fn run() -> Result<()> {
     let proxy = events.create_proxy();
     let profile = Profile::open()?;
     let prefs = profile.read()?;
+    let (startup, session) = profile.startup()?;
+    let tabs = Tabs::restore(session);
     let window = WindowBuilder::new()
         .with_title("Rux Browser")
         .with_inner_size(LogicalSize::new(1080., 720.))
@@ -35,11 +37,12 @@ pub fn run() -> Result<()> {
         window,
         profile,
         prefs,
-        library: None,
-        tabs: Tabs::default(),
+        panel: None,
+        startup,
+        saved: tabs.session(),
+        tabs,
         proxy,
     };
-    app.tabs.add();
     app.layout()?;
     events.run(move |event, _, flow| {
         *flow = ControlFlow::Wait;
@@ -69,10 +72,18 @@ pub fn run() -> Result<()> {
     })
 }
 
+#[derive(Clone, Copy)]
+enum Panel {
+    Library(Collection, u32),
+    Settings,
+}
+
 struct App {
     shell: WebView,
     pages: HashMap<Id, WebView>,
-    library: Option<(Collection, u32)>,
+    panel: Option<Panel>,
+    startup: Startup,
+    saved: Session,
     context: WebContext,
     _shell_context: WebContext,
     window: Window,
@@ -111,6 +122,11 @@ impl App {
                 }
             }
         }
+        let snapshot = self.tabs.session();
+        if self.startup.restore && self.saved != snapshot {
+            self.profile.save_startup(self.startup, &snapshot)?;
+            self.saved = snapshot;
+        }
         self.render()
     }
 
@@ -118,31 +134,50 @@ impl App {
         let id = self.tabs.active;
         let mut focus_address = false;
         match command {
-            Command::Library { list, page } => {
-                self.library = Some((list, page));
+            Command::Settings => self.panel = Some(Panel::Settings),
+            Command::SetSearch { engine } => {
+                let next = Startup {
+                    search: engine,
+                    ..self.startup
+                };
+                self.profile.save_startup(next, &self.tabs.session())?;
+                self.startup = next;
             }
-            Command::Dismiss => self.library = None,
+            Command::SetRestore { enabled } => {
+                let next = Startup {
+                    restore: enabled,
+                    ..self.startup
+                };
+                let session = self.tabs.session();
+                self.profile.save_startup(next, &session)?;
+                self.startup = next;
+                self.saved = session;
+            }
+            Command::Library { list, page } => {
+                self.panel = Some(Panel::Library(list, page));
+            }
+            Command::Dismiss => self.panel = None,
             Command::Bookmark => {
                 if let Some(tab) = self.tabs.get_mut(id)
                     && navigation::allowed(&tab.url)
                 {
                     self.profile
                         .record(Collection::Bookmarks, &tab.url, &tab.title)?;
-                    self.library = Some((Collection::Bookmarks, 0));
+                    self.panel = Some(Panel::Library(Collection::Bookmarks, 0));
                 }
             }
             Command::RemoveEntry { id } => {
-                if let Some((list, page)) = self.library {
+                if let Some(Panel::Library(list, page)) = self.panel {
                     self.profile.remove(list, id)?;
                     if page > 0 && self.profile.entries(list, page)?.is_empty() {
-                        self.library = Some((list, page - 1));
+                        self.panel = Some(Panel::Library(list, page - 1));
                     }
                 }
             }
             Command::Ready => {}
             Command::Focus => focus_address = true,
             Command::New => {
-                self.library = None;
+                self.panel = None;
                 self.tabs.add();
                 focus_address = true;
             }
@@ -152,14 +187,14 @@ impl App {
                 self.tabs.close(id);
             }
             Command::Select { id } => {
-                self.library = None;
+                self.panel = None;
                 self.tabs.select(id);
             }
             Command::Next => self.tabs.cycle(1),
             Command::Previous => self.tabs.cycle(-1),
             Command::Navigate { value } => {
-                self.library = None;
-                let Ok(url) = navigation::resolve(&value) else {
+                self.panel = None;
+                let Ok(url) = navigation::resolve(&value, self.startup.search) else {
                     if let Some(tab) = self.tabs.get_mut(id) {
                         tab.error = Some("invalid");
                     }
@@ -211,6 +246,21 @@ impl App {
                 return Ok(());
             }
         }
+        if self.panel.is_none()
+            && !self.pages.contains_key(&self.tabs.active)
+            && let Some(url) = self.tabs.active_url().map(str::to_owned)
+        {
+            let (_, content) = self.bounds();
+            let page = engine::page(
+                &self.window,
+                &mut self.context,
+                self.tabs.active,
+                &self.proxy,
+                content,
+            )?;
+            page.load_url(&url)?;
+            self.pages.insert(self.tabs.active, page);
+        }
         self.layout()?;
         if focus_address {
             self.shell.focus()?;
@@ -218,7 +268,7 @@ impl App {
         } else if let Some(page) = self
             .pages
             .get(&self.tabs.active)
-            .filter(|_| self.library.is_none())
+            .filter(|_| self.panel.is_none())
         {
             page.focus()?;
         } else {
@@ -244,7 +294,7 @@ impl App {
         (
             rect(
                 0,
-                if self.pages.contains_key(&self.tabs.active) && self.library.is_none() {
+                if self.pages.contains_key(&self.tabs.active) && self.panel.is_none() {
                     split.max(1)
                 } else {
                     size.height.max(1)
@@ -258,7 +308,7 @@ impl App {
         let (shell, content) = self.bounds();
         self.shell.set_bounds(shell)?;
         for (&id, page) in &self.pages {
-            let active = id == self.tabs.active && self.library.is_none();
+            let active = id == self.tabs.active && self.panel.is_none();
             if active {
                 page.set_bounds(content)?;
             }
@@ -268,7 +318,7 @@ impl App {
     }
 
     fn render(&self) -> Result<()> {
-        let library = if let Some((list, page)) = self.library {
+        let library = if let Some(Panel::Library(list, page)) = self.panel {
             let mut rows = self.profile.entries(list, page)?;
             let more = rows.len() > crate::storage::PAGE_SIZE;
             rows.truncate(crate::storage::PAGE_SIZE);
@@ -276,7 +326,7 @@ impl App {
         } else {
             None
         };
-        let state = serde_json::json!({ "library":library, "tabs": self.tabs, "prefs": self.prefs,
+        let state = serde_json::json!({ "library":library, "settings":matches!(self.panel,Some(Panel::Settings)), "startup":self.startup, "tabs": self.tabs, "prefs": self.prefs,
             "home": !self.pages.contains_key(&self.tabs.active) });
         self.shell
             .evaluate_script(&format!("window.render?.({state})"))?;
