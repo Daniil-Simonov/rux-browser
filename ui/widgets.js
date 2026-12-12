@@ -80,7 +80,7 @@ export function renderWidgets({visible,language:lang,l,byId,send}) {
         item.onclick=()=>send('navigate',{value:entry.url});
         return item;
       }));
-      if(!data[name].length) rows.textContent=l.empty;
+      if(!data[name].length) rows.textContent=name==='favorites' ? (lang==='ru'?'Отметьте закладки звездой в библиотеке.':'Star bookmarks in the library.') : l.empty;
     }
     const all=current.concat(names.filter(n=>!current.includes(n)));
     byId('widgetControls').replaceChildren(...all.map(name=>{

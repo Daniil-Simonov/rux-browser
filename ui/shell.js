@@ -131,7 +131,16 @@ function drawLibrary(data,l,settings,startup,downloads) {
    detail.textContent=(entry.created==null?'':new Date(entry.created*1000).toLocaleString(document.documentElement.lang)+' · ')+entry.url;
    open.append(title,detail);open.onclick=()=>send('navigate',{value:entry.url});
    remove.textContent='×';label(remove,l.remove);remove.onclick=()=>send('removeEntry',{id:entry.id});
-   row.append(open,remove);fragment.append(row);
+   row.append(open);
+   if(data.list==='bookmarks') {
+     const favorite=document.createElement('button');
+     favorite.textContent=entry.favorite?'★':'☆';
+     favorite.setAttribute('aria-pressed',String(entry.favorite));
+     label(favorite,document.documentElement.lang==='ru'?'Избранное Dashboard':'Dashboard favorite');
+     favorite.onclick=()=>send('favorite',{id:entry.id,enabled:!entry.favorite});
+     row.append(favorite);
+   }
+   row.append(remove);fragment.append(row);
  }
  if(!data.rows.length) fragment.append(document.createTextNode(l.empty));
  byId('rows').replaceChildren(fragment);byId('prevPage').disabled=data.page===0;byId('nextPage').disabled=!data.more;

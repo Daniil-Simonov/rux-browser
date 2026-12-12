@@ -224,6 +224,11 @@ impl App {
             Command::Groups => self.panel = Some(Panel::Groups),
             Command::Group { action } => self.tabs.apply_group(action),
             Command::TogglePin => self.tabs.toggle_pin(),
+            Command::Favorite { id, enabled } => {
+                if matches!(self.panel, Some(Panel::Library(Collection::Bookmarks, _))) {
+                    self.profile.favorite(id, enabled)?;
+                }
+            }
             Command::Bookmark => {
                 if let Some(tab) = self.tabs.get_mut(id)
                     && navigation::allowed(&tab.url)

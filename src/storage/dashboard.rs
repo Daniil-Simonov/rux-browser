@@ -75,7 +75,7 @@ impl Profile {
             if !config.widgets.contains(&widget) {
                 return Ok(Vec::new());
             }
-            let mut rows = self.entries(collection, 0)?;
+            let mut rows = self.list_entries(collection, 0, widget == Widget::Favorites)?;
             rows.truncate(5);
             Ok(rows)
         };

@@ -58,7 +58,7 @@ pub struct Profile {
     _instance: Option<fs::File>,
 }
 
-const SCHEMA_VERSION: i32 = 4;
+const SCHEMA_VERSION: i32 = 5;
 
 fn migrate(db: &mut Connection) -> Result<(), Box<dyn Error>> {
     // Take the write lock before reading the version so two starts cannot race.
@@ -94,6 +94,10 @@ fn migrate(db: &mut Connection) -> Result<(), Box<dyn Error>> {
                           ALTER TABLE preferences ADD COLUMN dashboard TEXT;",
         )?;
         tx.pragma_update(None, "user_version", 4)?;
+    }
+    if version < 5 {
+        tx.execute_batch("ALTER TABLE bookmarks ADD COLUMN favorite INTEGER NOT NULL DEFAULT 0 CHECK(favorite IN (0,1));")?;
+        tx.pragma_update(None, "user_version", 5)?;
     }
     tx.commit()?;
     Ok(())
@@ -287,7 +291,7 @@ mod tests {
         let db = Connection::open_in_memory().unwrap();
         db.execute_batch(
             "CREATE TABLE preferences(id INTEGER PRIMARY KEY,language TEXT,theme TEXT);
-           INSERT INTO preferences VALUES(1,'en','ocean'); PRAGMA user_version=3;",
+           INSERT INTO preferences VALUES(1,'en','ocean'); CREATE TABLE bookmarks(id INTEGER PRIMARY KEY); PRAGMA user_version=3;",
         )
         .unwrap();
         let p = Profile::init(db, PathBuf::new()).unwrap();

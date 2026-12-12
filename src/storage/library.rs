@@ -16,6 +16,7 @@ pub struct Entry {
     url: String,
     title: String,
     created: Option<i64>,
+    favorite: bool,
 }
 
 pub const PAGE_SIZE: usize = 50;
@@ -120,12 +121,23 @@ impl Profile {
     }
 
     pub fn entries(&self, list: Collection, page: u32) -> Result<Vec<Entry>> {
+        self.list_entries(list, page, false)
+    }
+    pub(super) fn list_entries(
+        &self,
+        list: Collection,
+        page: u32,
+        favorites: bool,
+    ) -> Result<Vec<Entry>> {
         let sql = match list {
             Collection::History => {
-                "SELECT id,url,title,created FROM visits ORDER BY id DESC LIMIT ?1 OFFSET ?2"
+                "SELECT id,url,title,created,0 FROM visits ORDER BY id DESC LIMIT ?1 OFFSET ?2"
+            }
+            Collection::Bookmarks if favorites => {
+                "SELECT id,url,title,created,favorite FROM bookmarks WHERE favorite=1 ORDER BY id DESC LIMIT ?1 OFFSET ?2"
             }
             Collection::Bookmarks => {
-                "SELECT id,url,title,created FROM bookmarks ORDER BY id DESC LIMIT ?1 OFFSET ?2"
+                "SELECT id,url,title,created,favorite FROM bookmarks ORDER BY id DESC LIMIT ?1 OFFSET ?2"
             }
         };
         self.db
@@ -138,10 +150,19 @@ impl Profile {
                         url: r.get(1)?,
                         title: r.get(2)?,
                         created: r.get(3)?,
+                        favorite: r.get(4)?,
                     })
                 },
             )?
             .collect()
+    }
+
+    pub fn favorite(&self, id: i64, enabled: bool) -> Result<()> {
+        self.db.execute(
+            "UPDATE bookmarks SET favorite=?1 WHERE id=?2",
+            params![enabled, id],
+        )?;
+        Ok(())
     }
 
     pub fn remove(&self, list: Collection, id: i64) -> Result<()> {
@@ -188,7 +209,7 @@ mod tests {
         let db = Connection::open_in_memory().unwrap();
         db.execute_batch(
             "CREATE TABLE visits(id INTEGER PRIMARY KEY,url TEXT,title TEXT,created INTEGER);
-            INSERT INTO visits VALUES(1,'https://a.org/','Older',NULL); PRAGMA user_version=4;",
+            INSERT INTO visits VALUES(1,'https://a.org/','Older',NULL); PRAGMA user_version=5;",
         )
         .unwrap();
         let p = Profile::init(db, Default::default()).unwrap();
@@ -197,6 +218,22 @@ mod tests {
         let rows = p.entries(Collection::History, 0).unwrap();
         assert!(rows[0].created.is_some());
         assert_eq!(rows[1].created, None);
+    }
+    #[test]
+    fn migrate_v4_favorites_are_opt_in_and_survive_updates() {
+        let db = Connection::open_in_memory().unwrap();
+        db.execute_batch("CREATE TABLE bookmarks(id INTEGER PRIMARY KEY,url TEXT UNIQUE,title TEXT, created INTEGER);
+          INSERT INTO bookmarks VALUES(1,'https://a.org/','a',1); PRAGMA user_version=4;").unwrap();
+        let p = Profile::init(db, Default::default()).unwrap();
+        let favorites = || p.list_entries(Collection::Bookmarks, 0, true).unwrap();
+        assert!(favorites().is_empty());
+        p.favorite(1, true).unwrap();
+        p.record(Collection::Bookmarks, "https://a.org/", "updated")
+            .unwrap();
+        assert_eq!(favorites()[0].title, "updated");
+        p.favorite(1, false).unwrap();
+        assert!(favorites().is_empty());
+        assert_eq!(p.entries(Collection::Bookmarks, 0).unwrap().len(), 1);
     }
     #[test]
     fn migrate_v1_and_manage_lists() {

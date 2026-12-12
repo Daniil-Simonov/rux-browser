@@ -29,6 +29,10 @@ pub enum Command {
         id: i64,
     },
     Bookmark,
+    Favorite {
+        id: i64,
+        enabled: bool,
+    },
     TogglePin,
     Groups,
     Palette,
