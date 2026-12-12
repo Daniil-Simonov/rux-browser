@@ -67,3 +67,35 @@ pub fn create(window: &Window, context: &mut WebContext, proxy: &Proxy) -> Resul
     engine::shortcuts(&shell, proxy)?;
     Ok(shell)
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn only_embedded_shell_assets_are_served() {
+        for path in [
+            "/",
+            "/shell.js",
+            "/commands.js",
+            "/themes.js",
+            "/widgets.js",
+            "/dashboard.js",
+            "/tabs.js",
+            "/shell.css",
+            "/dashboard.css",
+            "/commands.css",
+            "/themes.css",
+            "/tabs.css",
+        ] {
+            assert!(!asset(path).unwrap().1.is_empty());
+        }
+        for path in [
+            "/../Cargo.toml",
+            "/RuxData/settings.sqlite3",
+            "/shell.js/..",
+            "/unknown",
+        ] {
+            assert!(asset(path).is_none());
+        }
+    }
+}

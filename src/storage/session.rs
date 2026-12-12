@@ -73,10 +73,19 @@ mod tests {
             .ok()
             .and_then(|s| s.parse::<u32>().ok());
         let pid = parent.unwrap_or_else(std::process::id);
+        let nonce = std::env::var("RUX_TEST_NONCE")
+            .ok()
+            .and_then(|s| s.parse::<u128>().ok())
+            .unwrap_or_else(|| {
+                std::time::SystemTime::now()
+                    .duration_since(std::time::UNIX_EPOCH)
+                    .unwrap()
+                    .as_nanos()
+            });
         let path = std::env::current_dir()
             .unwrap()
             .join("target")
-            .join(format!("session-{pid}.sqlite3"));
+            .join(format!("session-{pid}-{nonce}.sqlite3"));
         if parent.is_some() {
             std::fs::File::create_new(&path).unwrap();
             let profile = Profile::init(
@@ -106,6 +115,7 @@ mod tests {
                 "storage::session::tests::snapshot_survives_abrupt_exit",
             ])
             .env("RUX_TEST_PARENT_PID", pid.to_string())
+            .env("RUX_TEST_NONCE", nonce.to_string())
             .status()
             .unwrap();
         assert_eq!(status.code(), Some(19));
@@ -118,7 +128,11 @@ mod tests {
         assert_eq!(settings.search, Search::Google);
         assert_eq!(Tabs::restore(saved).session(), tabs.session());
         drop(profile);
+        let journal = path.with_extension("sqlite3-journal");
         std::fs::remove_file(path).unwrap();
+        if journal.exists() {
+            std::fs::remove_file(journal).unwrap();
+        }
     }
 
     #[test]

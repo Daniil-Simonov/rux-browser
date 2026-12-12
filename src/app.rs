@@ -373,22 +373,11 @@ impl App {
             .iter()
             .find(|t| t.id == self.tabs.active)
             .is_some_and(|t| t.error.is_some());
-        let header = ((if error { 122. } else { 90. }) * self.window.scale_factor()).round() as u32;
-        let split = header.min(size.height);
-        let rect = |top: u32, height| Rect {
-            position: PhysicalPosition::new(0, top as i32).into(),
-            size: PhysicalSize::new(size.width.max(1), height).into(),
-        };
-        (
-            rect(
-                0,
-                if self.pages.contains_key(&self.tabs.active) && self.panel.is_none() {
-                    split.max(1)
-                } else {
-                    size.height.max(1)
-                },
-            ),
-            rect(split, size.height.saturating_sub(split).max(1)),
+        view_bounds(
+            size,
+            self.window.scale_factor(),
+            error,
+            self.pages.contains_key(&self.tabs.active) && self.panel.is_none(),
         )
     }
 
@@ -430,5 +419,59 @@ impl App {
         self.shell
             .evaluate_script(&format!("window.render?.({state})"))?;
         Ok(())
+    }
+}
+
+fn view_bounds(
+    size: PhysicalSize<u32>,
+    scale: f64,
+    error: bool,
+    show_content: bool,
+) -> (Rect, Rect) {
+    let header = ((if error { 122. } else { 90. }) * scale).round() as u32;
+    let split = header.min(size.height);
+    let rect = |top: u32, height| Rect {
+        position: PhysicalPosition::new(0, top as i32).into(),
+        size: PhysicalSize::new(size.width.max(1), height).into(),
+    };
+    (
+        rect(
+            0,
+            if show_content {
+                split.max(1)
+            } else {
+                size.height.max(1)
+            },
+        ),
+        rect(split, size.height.saturating_sub(split).max(1)),
+    )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn layout_respects_scaled_toolbar_and_panel_bounds() {
+        for (scale, normal, warning) in [
+            (1., 90, 122),
+            (1.25, 113, 153),
+            (1.5, 135, 183),
+            (1.75, 158, 214),
+            (2., 180, 244),
+        ] {
+            for (error, offset) in [(false, normal), (true, warning)] {
+                let size = PhysicalSize::new(1200, 900);
+                let (shell, web) = view_bounds(size, scale, error, true);
+                assert_eq!(shell.size.to_physical::<u32>(scale).height, offset);
+                assert_eq!(web.position.to_physical::<i32>(scale).y, offset as i32);
+                assert_eq!(web.size.to_physical::<u32>(scale).height, 900 - offset);
+                let (panel, _) = view_bounds(size, scale, error, false);
+                assert_eq!(panel.size.to_physical::<u32>(scale), size);
+            }
+        }
+        let (shell, web) = view_bounds(PhysicalSize::new(0, 0), 2., true, true);
+        for view in [shell, web] {
+            assert_eq!(view.size.to_physical::<u32>(2.), PhysicalSize::new(1, 1));
+        }
     }
 }
