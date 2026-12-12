@@ -12,6 +12,83 @@ Object.assign(strings.en,{settings:'Settings',engineLabel:'Search engine',restor
 byId('settings').onclick=()=>send('settings');
 byId('restore').onchange=e=>send('setRestore',{enabled:e.target.checked});
 byId('searchEngine').onchange=e=>send('setSearch',{engine:e.target.value});
+Object.assign(strings.ru,{
+ downloads:'Загрузки',download:'Загрузка недоступна. Проверьте адрес файла и количество активных загрузок.',
+ pending:'Сохранить файл в RuxData\\Downloads?',running:'Загрузка',failed:'Не удалось сохранить файл',
+ completed:'Готово',cancelled:'Отменено',save:'Сохранить',cancel:'Отменить',noFiles:'В этом сеансе загрузок пока нет',code:'Код WebView2'
+});
+Object.assign(strings.en,{
+ downloads:'Downloads',download:'Download unavailable. Check the address and the number of active downloads.',
+ pending:'Save this file in RuxData\\Downloads?',running:'Downloading',failed:'Could not save file',
+ completed:'Completed',cancelled:'Cancelled',save:'Save',cancel:'Cancel',noFiles:'No downloads this session',code:'WebView2 code'
+});
+byId('downloads').onclick=()=>send('downloads');
+
+function sizeText(bytes) {
+ if(bytes<1024) return bytes+' B';
+ if(bytes<1048576) return (bytes/1024).toFixed(1)+' KiB';
+ return (bytes/1048576).toFixed(2)+' MiB';
+}
+function updateProgress(row,item,l) {
+ const progress=row.querySelector('progress');
+ let text=l.running+' · '+sizeText(item.bytes);
+ if(item.total>0) {
+   progress.max=item.total;
+   progress.value=item.bytes;
+   text+=' / '+sizeText(item.total)+' · '+Math.floor(100*item.bytes/item.total)+'%';
+ }
+ row.querySelector('.running').textContent=text;
+}
+function drawTransfers(items,l) {
+ const container=byId('transfers');
+ container.hidden=!items;
+ if(!items) return;
+ if(!items.length) { container.textContent=l.noFiles; container.dataset.signature=''; return; }
+ const signature=JSON.stringify([document.documentElement.lang,items.map(i=>[i.id,i.state])]);
+ const rebuild=container.dataset.signature!==signature;
+ const fragment=document.createDocumentFragment();
+ for(const item of items) {
+   const previous=container.querySelector('[data-id="'+item.id+'"]');
+   if(!rebuild && previous) {
+     if(item.state==='running') updateProgress(previous,item,l);
+     continue;
+   }
+   const row=document.createElement('article');
+   row.className='transfer';
+   row.dataset.id=String(item.id);
+   function append(tag,text) {
+     const node=document.createElement(tag);
+     node.textContent=text;
+     row.append(node);
+     return node;
+   }
+   append('h3',item.name);
+   append('p',item.origin);
+   let status=l[item.state];
+   if(item.state==='running'||item.state==='completed') {
+     status+=' · '+sizeText(item.bytes);
+     if(item.total>0) status+=' / '+sizeText(item.total)+' · '+Math.floor(100*item.bytes/item.total)+'%';
+   }
+   if(item.error!=null) status+=' · '+l.code+' '+item.error;
+   append('p',status).className=item.state;
+   if(item.state==='running') {
+     const meter=append('progress','');
+     label(meter,item.name);
+     if(item.total>0) {meter.max=item.total;meter.value=item.bytes;}
+   }
+   if(item.state==='completed') append('p',item.destination);
+   if(item.state==='pending') {
+     const save=append('button',l.save);
+     save.className='save';
+     save.onclick=()=>send('decide',{id:item.id,accept:true});
+   }
+   if(['pending','running'].includes(item.state)) {
+     append('button',l.cancel).onclick=()=>send('decide',{id:item.id,accept:false});
+   }
+   fragment.append(row);
+ }
+ if(rebuild) {container.replaceChildren(fragment);container.dataset.signature=signature;}
+}
 let currentList = null;
 const openList = (list,page=0) => send('library',{list,page});
 for(const list of ['history','bookmarks']) byId(list).onclick=()=>openList(list);
@@ -20,11 +97,14 @@ byId('dismiss').onclick=()=>send('dismiss');
 byId('bookmark').onclick=()=>send('bookmark');
 byId('prevPage').onclick=()=>openList(currentList.list,currentList.page-1);
 byId('nextPage').onclick=()=>openList(currentList.list,currentList.page+1);
-function drawLibrary(data,l,settings,startup) {
+function drawLibrary(data,l,settings,startup,downloads) {
  currentList=data;
- byId('desk').hidden=!data && !settings;
- if(!data && !settings) return;
- byId('deskTitle').textContent=l[settings?'settings':data.list];
+ byId('desk').hidden=!data && !settings && !downloads;
+ if(byId('desk').hidden) return;
+ drawTransfers(downloads,l);
+ byId('downloads').textContent=l.downloads;
+ byId('downloads').setAttribute('aria-pressed',String(!!downloads));
+ byId('deskTitle').textContent=l[downloads?'downloads':settings?'settings':data.list];
  byId('rows').hidden=!data;byId('paging').hidden=!data;
  byId('options').hidden=!settings;byId('settings').textContent=l.settings;
  byId('settings').setAttribute('aria-pressed',String(settings));
@@ -75,11 +155,11 @@ function drawTabs(tabs, l) {
  strip.replaceChildren(fragment);
  strip.querySelector('.active')?.scrollIntoView({block:'nearest',inline:'nearest'});
 }
-window.render = ({tabs,prefs,home,library,settings,startup}) => {
+window.render = ({tabs,prefs,home,library,settings,startup,downloads}) => {
  const t = tabs.items.find(t => t.id === tabs.active), l = strings[prefs.language];
  document.documentElement.lang = prefs.language; document.documentElement.dataset.theme = prefs.theme;
- byId('home').hidden = !home || !!library || settings;
- drawLibrary(library,l,settings,startup);byId('bookmark').disabled=!t.url;
+ byId('home').hidden = !home || !!library || settings || !!downloads;
+ drawLibrary(library,l,settings,startup,downloads);byId('bookmark').disabled=!t.url;
  for(const id of ['library','bookmark','dismiss','nextPage','prevPage']) label(byId(id),l[id]);
  if (active !== t.id) { dirty = false; byId('query').value = ''; }
  active = t.id; address.dataset.url = t.url;

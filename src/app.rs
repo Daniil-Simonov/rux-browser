@@ -1,4 +1,5 @@
 use crate::{
+    downloads::{Downloads, Manager},
     engine::{self, Result},
     events::{Command, Event, Proxy},
     navigation,
@@ -37,6 +38,7 @@ pub fn run() -> Result<()> {
         window,
         profile,
         prefs,
+        downloads: Downloads::default(),
         panel: None,
         startup,
         saved: tabs.session(),
@@ -51,6 +53,7 @@ pub fn run() -> Result<()> {
                 event: WindowEvent::CloseRequested,
                 ..
             } => {
+                app.downloads.borrow_mut().cancel_pending(None);
                 *flow = ControlFlow::Exit;
                 Ok(())
             }
@@ -76,11 +79,13 @@ pub fn run() -> Result<()> {
 enum Panel {
     Library(Collection, u32),
     Settings,
+    Downloads,
 }
 
 struct App {
     shell: WebView,
     pages: HashMap<Id, WebView>,
+    downloads: Downloads,
     panel: Option<Panel>,
     startup: Startup,
     saved: Session,
@@ -96,6 +101,13 @@ struct App {
 impl App {
     fn handle(&mut self, event: Event) -> Result<()> {
         match event {
+            Event::Transfer => {
+                self.downloads.borrow_mut().update();
+                if matches!(self.panel, Some(Panel::Downloads)) {
+                    self.render()?;
+                }
+                return Ok(());
+            }
             Event::Command(command) => self.command(command)?,
             Event::Changed(id) => {
                 if let (Some(tab), Some(view)) = (self.tabs.get_mut(id), self.pages.get(&id)) {
@@ -134,6 +146,17 @@ impl App {
         let id = self.tabs.active;
         let mut focus_address = false;
         match command {
+            Command::Downloads => self.panel = Some(Panel::Downloads),
+            Command::Decide { id, accept } => {
+                if matches!(self.panel, Some(Panel::Downloads)) {
+                    self.downloads.borrow_mut().decide(
+                        id,
+                        accept,
+                        &self.profile.root,
+                        &self.proxy,
+                    )?;
+                }
+            }
             Command::Settings => self.panel = Some(Panel::Settings),
             Command::SetSearch { engine } => {
                 let next = Startup {
@@ -183,6 +206,7 @@ impl App {
             }
             Command::CloseActive => return self.command(Command::Close { id }),
             Command::Close { id } => {
+                self.downloads.borrow_mut().cancel_pending(Some(id));
                 self.pages.remove(&id);
                 self.tabs.close(id);
             }
@@ -204,6 +228,7 @@ impl App {
                     let (_, content) = self.bounds();
                     let view =
                         engine::page(&self.window, &mut self.context, id, &self.proxy, content)?;
+                    Manager::attach(&self.downloads, &view, id, &self.proxy)?;
                     view.load_url(url.as_str())?;
                     self.pages.insert(id, view);
                 } else if let Some(page) = self.pages.get(&id) {
@@ -258,6 +283,7 @@ impl App {
                 &self.proxy,
                 content,
             )?;
+            Manager::attach(&self.downloads, &page, self.tabs.active, &self.proxy)?;
             page.load_url(&url)?;
             self.pages.insert(self.tabs.active, page);
         }
@@ -326,7 +352,9 @@ impl App {
         } else {
             None
         };
-        let state = serde_json::json!({ "library":library, "settings":matches!(self.panel,Some(Panel::Settings)), "startup":self.startup, "tabs": self.tabs, "prefs": self.prefs,
+        let downloads = matches!(self.panel, Some(Panel::Downloads))
+            .then(|| serde_json::json!(self.downloads.borrow().items()));
+        let state = serde_json::json!({ "downloads":downloads, "library":library, "settings":matches!(self.panel,Some(Panel::Settings)), "startup":self.startup, "tabs": self.tabs, "prefs": self.prefs,
             "home": !self.pages.contains_key(&self.tabs.active) });
         self.shell
             .evaluate_script(&format!("window.render?.({state})"))?;

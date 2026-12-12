@@ -37,7 +37,7 @@ pub fn page(
 ) -> Result<WebView> {
     let title = proxy.clone();
     let nav = proxy.clone();
-    let download = proxy.clone();
+
     let popup = proxy.clone();
     let view = base(context)
         .with_bounds(bounds)
@@ -50,10 +50,6 @@ pub fn page(
                 Event::Status(id, if allowed { None } else { Some("blocked") }),
             );
             allowed
-        })
-        .with_download_started_handler(move |_, _| {
-            post(&download, Event::Status(id, Some("download")));
-            false
         })
         .with_new_window_req_handler(move |_, _| {
             post(&popup, Event::Status(id, Some("popup")));
@@ -172,6 +168,7 @@ pub fn shortcuts(view: &WebView, proxy: &Proxy) -> Result<()> {
                 let alt = GetKeyState(VK_MENU.0.into()) < 0;
                 let shift = GetKeyState(VK_SHIFT.0.into()) < 0;
                 let command = match (ctrl, alt, shift, key) {
+                    (true, false, false, 0x4a) => Command::Downloads,
                     (true, false, false, 0x48) => Command::Library {
                         list: crate::storage::Collection::History,
                         page: 0,

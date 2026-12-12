@@ -7,6 +7,11 @@ use tao::event_loop::EventLoopProxy;
 pub enum Command {
     Ready,
     Settings,
+    Downloads,
+    Decide {
+        id: u64,
+        accept: bool,
+    },
     SetSearch {
         engine: crate::navigation::Search,
     },
@@ -47,6 +52,7 @@ pub enum Command {
 pub enum Event {
     Command(Command),
     Changed(Id),
+    Transfer,
     Visited(String, String),
     Title(Id, String),
     Status(Id, Option<&'static str>),
