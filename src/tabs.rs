@@ -96,6 +96,15 @@ impl Tabs {
 mod tests {
     use super::*;
     #[test]
+    fn invalid_restored_addresses_stay_blank() {
+        let tabs = Tabs::restore(Session {
+            urls: vec!["file:///C:/test".into(), "javascript:alert(1)".into()],
+            active: 100,
+        });
+        assert!(tabs.items.iter().all(|t| t.url.is_empty()));
+        assert_eq!(tabs.active, tabs.items[1].id);
+    }
+    #[test]
     fn close_switch_and_late_events() {
         let mut tabs = Tabs::default();
         let a = tabs.add();

@@ -6,7 +6,7 @@ use crate::{
 };
 use serde::Serialize;
 use std::{
-    cell::RefCell,
+    cell::{Cell, RefCell},
     fs,
     path::{Path, PathBuf},
     rc::Rc,
@@ -39,6 +39,8 @@ pub struct Item {
     tab: Id,
     #[serde(skip)]
     source: String,
+    #[serde(skip)]
+    navigation_id: u64,
     #[serde(skip)]
     pending: Option<Decision>,
     #[serde(skip)]
@@ -122,6 +124,19 @@ impl Manager {
         let proxy = proxy.clone();
         unsafe {
             let mut token = 0;
+            let navigation_id = Rc::new(Cell::new(0));
+            let current = navigation_id.clone();
+            view.webview().add_NavigationStarting(
+                &NavigationStartingEventHandler::create(Box::new(move |_, args| {
+                    if let Some(args) = args {
+                        let mut id = 0;
+                        args.NavigationId(&mut id)?;
+                        current.set(id);
+                    }
+                    Ok(())
+                })),
+                &mut token,
+            )?;
             view.webview()
                 .cast::<ICoreWebView2_4>()?
                 .add_DownloadStarting(
@@ -135,7 +150,7 @@ impl Manager {
                         let Ok(mut manager) = manager.try_borrow_mut() else {
                             return Ok(());
                         };
-                        if manager.enqueue(args, tab).is_ok() {
+                        if manager.enqueue(args, tab, navigation_id.get()).is_ok() {
                             post(&proxy, Event::Status(tab, None));
                             post(&proxy, Event::Command(crate::events::Command::Downloads));
                         } else {
@@ -149,7 +164,12 @@ impl Manager {
         Ok(())
     }
 
-    fn enqueue(&mut self, args: ICoreWebView2DownloadStartingEventArgs, tab: Id) -> Result<()> {
+    fn enqueue(
+        &mut self,
+        args: ICoreWebView2DownloadStartingEventArgs,
+        tab: Id,
+        navigation_id: u64,
+    ) -> Result<()> {
         if self.items.iter().filter(|i| i.operation.is_some()).count() >= 8 {
             return Err("queue full".into());
         }
@@ -163,11 +183,12 @@ impl Manager {
             }
             // The runtime can reissue DownloadStarting when the server truncates a response.
             // Never authorize a second write for an unresolved transfer.
-            if let Some(previous) = self
-                .items
-                .iter_mut()
-                .find(|i| i.tab == tab && i.source == source && i.state == State::Running)
-            {
+            if let Some(previous) = self.items.iter_mut().find(|i| {
+                i.tab == tab
+                    && i.navigation_id == navigation_id
+                    && i.source == source
+                    && i.state == State::Running
+            }) {
                 previous.refresh()?;
                 if previous.state == State::Running {
                     if let Some(op) = previous.operation.take() {
@@ -189,6 +210,7 @@ impl Manager {
                 Item {
                     id: self.next,
                     tab,
+                    navigation_id,
                     name,
                     origin,
                     source,

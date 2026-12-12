@@ -58,6 +58,66 @@ mod tests {
     use super::*;
     use crate::tabs::Tabs;
     #[test]
+    fn snapshot_survives_abrupt_exit() {
+        let mut tabs = Tabs::default();
+        for path in ["one", "two", "three"] {
+            let id = tabs.add();
+            tabs.get_mut(id).unwrap().url = format!("https://example.org/{path}");
+        }
+        tabs.select(2);
+        let parent = std::env::var("RUX_TEST_PARENT_PID")
+            .ok()
+            .and_then(|s| s.parse::<u32>().ok());
+        let pid = parent.unwrap_or_else(std::process::id);
+        let path = std::env::current_dir()
+            .unwrap()
+            .join("target")
+            .join(format!("session-{pid}.sqlite3"));
+        if parent.is_some() {
+            std::fs::File::create_new(&path).unwrap();
+            let profile = Profile::init(
+                rusqlite::Connection::open(&path).unwrap(),
+                Default::default(),
+            )
+            .unwrap();
+            profile
+                .save_startup(
+                    Startup {
+                        search: Search::Google,
+                        restore: true,
+                    },
+                    &tabs.session(),
+                )
+                .unwrap();
+            // Simulate process loss during the next, uncommitted write.
+            profile
+                .db
+                .execute_batch("BEGIN IMMEDIATE; UPDATE startup SET session=NULL;")
+                .unwrap();
+            std::process::exit(19);
+        }
+        let status = std::process::Command::new(std::env::current_exe().unwrap())
+            .args([
+                "--exact",
+                "storage::session::tests::snapshot_survives_abrupt_exit",
+            ])
+            .env("RUX_TEST_PARENT_PID", pid.to_string())
+            .status()
+            .unwrap();
+        assert_eq!(status.code(), Some(19));
+        let profile = Profile::init(
+            rusqlite::Connection::open(&path).unwrap(),
+            Default::default(),
+        )
+        .unwrap();
+        let (settings, saved) = profile.startup().unwrap();
+        assert_eq!(settings.search, Search::Google);
+        assert_eq!(Tabs::restore(saved).session(), tabs.session());
+        drop(profile);
+        std::fs::remove_file(path).unwrap();
+    }
+
+    #[test]
     fn session_restores_order_and_selection_and_can_be_disabled() {
         let p = Profile::init(
             rusqlite::Connection::open_in_memory().unwrap(),
