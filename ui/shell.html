@@ -13,7 +13,7 @@
 </head>
 <body>
 <header>
-<div class="strip"><button id="commands" class="icon"><span class="mark small" aria-hidden="true"></span></button><button id="spaces" class="icon"></button><div id="tabs" role="tablist"></div><button id="new" class="icon">＋</button><button id="groups" class="icon">▤</button><button id="pin" class="icon"><span aria-hidden="true"></span></button></div>
+<div class="strip"><button id="commands" class="icon"><span class="mark small" aria-hidden="true"></span></button><button id="spaces" class="icon"></button><div id="tabs" role="tablist"></div><button id="new" class="icon">＋</button><button id="split" class="icon">◫</button><button id="groups" class="icon">▤</button><button id="pin" class="icon"><span aria-hidden="true"></span></button></div>
 <div class="tools">
 <button id="back" class="icon">←</button><button id="forward" class="icon">→</button><button id="reload" class="icon">↻</button>
 <form id="bar"><span class="glass" aria-hidden="true"></span><input id="address" autocomplete="off" spellcheck="false" maxlength="8192"></form>
@@ -62,6 +62,12 @@
 <input role="combobox" id="commandQuery" aria-controls="commandResults" aria-autocomplete="list" aria-expanded="true" autocomplete="off" spellcheck="false" maxlength="160">
 <div id="commandResults" role="listbox"></div>
 <p role="status" id="commandHint"></p>
+</section>
+<section id="splitPanel" hidden aria-labelledby="splitTitle">
+<div class="groupRow"><h1 id="splitTitle">Rux Split</h1><button id="splitClose" class="icon">×</button></div>
+<p id="splitHint"></p>
+<div class="editActions"><select id="orientation"></select><button id="applySplit"></button><button id="endSplit"></button></div>
+<div id="paneList"></div>
 </section>
 <section id="spacePanel" hidden aria-labelledby="spaceTitle">
 <div class="groupRow"><h1 id="spaceTitle"></h1><button id="spaceClose" class="icon">×</button></div>

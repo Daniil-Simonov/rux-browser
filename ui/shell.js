@@ -1,3 +1,4 @@
+import { renderSplit } from './split.js';
 import { renderSpaces } from './spaces.js';
 import { renderWidgets } from './widgets.js';
 import { renderTheme } from './themes.js';
@@ -160,10 +161,11 @@ for (const [form, field] of [['bar','address'],['searchbar','query']]) {
 }
 for (const link of document.querySelectorAll('[data-url]')) link.onclick = () => send('navigate',{value:link.dataset.url});
 function label(el, text) { el.title = text; el.setAttribute('aria-label', text); }
-window.render = ({tabs,prefs,home,library,settings,startup,downloads,groupsOpen,commandsOpen,spaces,spacesOpen}) => {
+window.render = ({tabs,prefs,home,library,settings,startup,downloads,groupsOpen,commandsOpen,spaces,spacesOpen,splitOpen}) => {
  const t = tabs.items.find(t => t.id === tabs.active), l = strings[prefs.language];
  document.documentElement.lang = prefs.language; document.documentElement.dataset.theme = prefs.theme;
- byId('home').hidden = !home || spacesOpen || commandsOpen || groupsOpen || !!library || settings || !!downloads;
+ byId('home').hidden = !home || splitOpen || spacesOpen || commandsOpen || groupsOpen || !!library || settings || !!downloads;
+ renderSplit({open:splitOpen,tabs,l,language:prefs.language,send,byId,label});
  renderSpaces({spaces,tabs,open:spacesOpen,l,language:prefs.language,send,byId,label});
  renderCommands({open:commandsOpen,tabs,l,language:prefs.language,send,byId,label});
  renderWidgets({visible:!byId('home').hidden,language:prefs.language,l,byId,send});

@@ -2,8 +2,10 @@ use serde::{Deserialize, Serialize};
 
 mod groups;
 pub mod spaces;
+pub mod split;
 pub use groups::GroupAction;
 use groups::{Group, Layout};
+use split::Split;
 
 pub type Id = u64;
 
@@ -23,6 +25,7 @@ pub struct Tab {
 pub struct Tabs {
     pub items: Vec<Tab>,
     pub active: Id,
+    pub split: Option<Split>,
     next: Id,
     groups: Vec<Group>,
     #[serde(skip)]
@@ -34,6 +37,8 @@ pub struct Session {
     urls: Vec<String>,
     active: usize,
     #[serde(default)]
+    split: Option<Split>,
+    #[serde(default)]
     pinned: usize,
     #[serde(default, deserialize_with = "groups::read_layout")]
     layout: Layout,
@@ -42,6 +47,7 @@ pub struct Session {
 impl Tabs {
     pub fn session(&self) -> Session {
         Session {
+            split: self.saved_split(),
             layout: self.group_layout(),
             pinned: self.items.partition_point(|tab| tab.pinned),
             urls: self.items.iter().map(|t| t.url.clone()).collect(),
@@ -67,8 +73,12 @@ impl Tabs {
         }
         tabs.restore_groups(session.layout);
         tabs.active = tabs.items[session.active.min(tabs.items.len() - 1)].id;
+        if let Some(split) = session.split {
+            tabs.set_split(Some(split));
+        }
         tabs
     }
+    #[cfg(test)]
     pub fn active_url(&self) -> Option<&str> {
         self.items
             .iter()
@@ -76,6 +86,7 @@ impl Tabs {
             .map(|t| t.url.as_str())
     }
     pub fn add(&mut self) -> Id {
+        self.split = None;
         self.next += 1;
         self.active = self.next;
         self.items.push(Tab {
@@ -98,6 +109,7 @@ impl Tabs {
     pub fn select(&mut self, id: Id) {
         if self.items.iter().any(|t| t.id == id) {
             self.active = id;
+            self.check_split();
         }
     }
     pub fn close(&mut self, id: Id) {
@@ -105,16 +117,18 @@ impl Tabs {
             return;
         };
         self.items.remove(index);
+        self.drop_pane(id);
         if self.items.is_empty() {
             self.add();
         } else if self.active == id {
             self.active = self.items[index.min(self.items.len() - 1)].id;
+            self.check_split();
         }
     }
     pub fn cycle(&mut self, step: isize) {
         if let Some(index) = self.items.iter().position(|t| t.id == self.active) {
             let next = (index as isize + step).rem_euclid(self.items.len() as isize);
-            self.active = self.items[next as usize].id;
+            self.select(self.items[next as usize].id);
         }
     }
     pub fn get_mut(&mut self, id: Id) -> Option<&mut Tab> {

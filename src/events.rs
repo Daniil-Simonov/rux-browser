@@ -36,6 +36,10 @@ pub enum Command {
     TogglePin,
     Groups,
     Palette,
+    SplitPanel,
+    SetSplit {
+        split: Option<crate::tabs::split::Split>,
+    },
     Spaces,
     Workspace {
         action: crate::tabs::spaces::Action,
@@ -81,6 +85,7 @@ pub enum Command {
 pub enum Event {
     Command(Command),
     Changed(Id),
+    PageFocus(Id),
     Transfer,
     Matches(serde_json::Value),
     Visited(String, String),

@@ -30,6 +30,7 @@ fn asset(path: &str) -> Option<(&'static str, &'static [u8])> {
         "/widgets.js" => (JS, include_bytes!("../ui/widgets.js")),
         "/spaces.js" => (JS, include_bytes!("../ui/spaces.js")),
         "/spaces.css" => (CSS, include_bytes!("../ui/spaces.css")),
+        "/split.js" => (JS, include_bytes!("../ui/split.js")),
         _ => return None,
     })
 }

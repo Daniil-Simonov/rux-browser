@@ -86,6 +86,7 @@ enum Panel {
     Groups,
     Palette,
     Spaces,
+    Split,
     Downloads,
 }
 
@@ -138,6 +139,17 @@ impl App {
                 return Ok(());
             }
             Event::Command(command) => self.command(command)?,
+            Event::PageFocus(id) => {
+                let tabs = self.spaces.tabs_mut();
+                if self.panel.is_some()
+                    || tabs.active == id
+                    || !tabs.split.as_ref().is_some_and(|s| s.ids.contains(&id))
+                {
+                    return Ok(());
+                }
+                tabs.select(id);
+                self.layout()?;
+            }
             Event::Changed(id) => {
                 if let (Some(tab), Some(view)) = (self.spaces.get_mut(id), self.pages.get(&id)) {
                     let url = view.url()?;
@@ -224,6 +236,11 @@ impl App {
             Command::Palette => {
                 self.panel =
                     (!matches!(self.panel, Some(Panel::Palette))).then_some(Panel::Palette);
+            }
+            Command::SplitPanel => self.panel = Some(Panel::Split),
+            Command::SetSplit { split } => {
+                self.spaces.tabs_mut().set_split(split);
+                self.panel = None;
             }
             Command::Spaces => self.panel = Some(Panel::Spaces),
             Command::Workspace { action } => {
@@ -349,26 +366,33 @@ impl App {
                 return Ok(());
             }
         }
-        if self.panel.is_none()
-            && !self.pages.contains_key(&self.spaces.tabs().active)
-            && let Some(url) = self.spaces.tabs().active_url().map(str::to_owned)
-        {
-            let (_, content) = self.bounds();
-            let page = engine::page(
-                &self.window,
-                &mut self.context,
-                self.spaces.tabs().active,
-                &self.proxy,
-                content,
-            )?;
-            Manager::attach(
-                &self.downloads,
-                &page,
-                self.spaces.tabs().active,
-                &self.proxy,
-            )?;
-            page.load_url(&url)?;
-            self.pages.insert(self.spaces.tabs().active, page);
+        if self.panel.is_none() {
+            for visible in self.spaces.tabs().visible_ids() {
+                if self.pages.contains_key(&visible) {
+                    continue;
+                }
+                let Some(url) = self
+                    .spaces
+                    .tabs()
+                    .items
+                    .iter()
+                    .find(|t| t.id == visible && !t.url.is_empty())
+                    .map(|t| t.url.clone())
+                else {
+                    continue;
+                };
+                let (_, content) = self.bounds();
+                let page = engine::page(
+                    &self.window,
+                    &mut self.context,
+                    visible,
+                    &self.proxy,
+                    content,
+                )?;
+                Manager::attach(&self.downloads, &page, visible, &self.proxy)?;
+                page.load_url(&url)?;
+                self.pages.insert(visible, page);
+            }
         }
         self.layout()?;
         if focus_address {
@@ -406,12 +430,41 @@ impl App {
     fn layout(&self) -> Result<()> {
         let (shell, content) = self.bounds();
         self.shell.set_bounds(shell)?;
+        let tabs = self.spaces.tabs();
+        let scale = self.window.scale_factor();
+        let size = content.size.to_physical::<u32>(scale);
+        let origin = content.position.to_physical::<i32>(scale);
+        let spans = tabs
+            .split
+            .as_ref()
+            .map(|s| s.spans(if s.rows { size.height } else { size.width }));
+        let visible = tabs.visible_ids();
         for (&id, page) in &self.pages {
-            let active = id == self.spaces.tabs().active && self.panel.is_none();
-            if active {
-                page.set_bounds(content)?;
+            let Some(index) = visible
+                .iter()
+                .position(|v| *v == id)
+                .filter(|_| self.panel.is_none())
+            else {
+                page.set_visible(false)?;
+                continue;
+            };
+            let mut bounds = content;
+            if let (Some(split), Some(spans)) = (&tabs.split, &spans) {
+                let (offset, length) = spans[index];
+                let mut pos = origin;
+                let mut area = size;
+                if split.rows {
+                    pos.y += offset as i32;
+                    area.height = length.max(1);
+                } else {
+                    pos.x += offset as i32;
+                    area.width = length.max(1);
+                }
+                bounds.position = pos.into();
+                bounds.size = area.into();
             }
-            page.set_visible(active)?;
+            page.set_bounds(bounds)?;
+            page.set_visible(true)?;
         }
         Ok(())
     }
@@ -428,6 +481,7 @@ impl App {
         let downloads = matches!(self.panel, Some(Panel::Downloads))
             .then(|| serde_json::json!(self.downloads.borrow().items()));
         let state = serde_json::json!({
+            "splitOpen":matches!(self.panel,Some(Panel::Split)),
             "spaces": self.spaces.view(),
             "spacesOpen":matches!(self.panel,Some(Panel::Spaces)),
             "commandsOpen": matches!(self.panel,Some(Panel::Palette)),

@@ -77,6 +77,14 @@ pub fn page(
             .cast::<ICoreWebView2Settings4>()?
             .SetIsPasswordAutosaveEnabled(false)?;
         let mut token = 0;
+        let focus = proxy.clone();
+        view.controller().add_GotFocus(
+            &FocusChangedEventHandler::create(Box::new(move |_, _| {
+                post(&focus, Event::PageFocus(id));
+                Ok(())
+            })),
+            &mut token,
+        )?;
         core.cast::<ICoreWebView2_18>()?
             .add_LaunchingExternalUriScheme(
                 &LaunchingExternalUriSchemeEventHandler::create(Box::new(move |_, args| {
@@ -173,6 +181,7 @@ pub fn shortcuts(view: &WebView, proxy: &Proxy) -> Result<()> {
                         list: crate::storage::Collection::History,
                         page: 0,
                     },
+                    (true, false, true, 0x53) => Command::SplitPanel,
                     (true, true, false, 0x27) => Command::CycleSpace { step: 1 },
                     (true, true, false, 0x25) => Command::CycleSpace { step: -1 },
                     (true, false, true, 0x45) => Command::Spaces,

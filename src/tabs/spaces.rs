@@ -83,6 +83,11 @@ impl Workspaces {
         for (index, (label, session)) in stored.into_iter().enumerate() {
             let mut tabs = Tabs::restore(session);
             tabs.active += next;
+            if let Some(split) = tabs.split.as_mut() {
+                for id in &mut split.ids {
+                    *id += next;
+                }
+            }
             for tab in &mut tabs.items {
                 tab.id += next;
             }
@@ -177,11 +182,13 @@ impl Workspaces {
                     return;
                 };
                 let moved = tabs.items.remove(i);
+                tabs.drop_pane(tab);
                 if tabs.items.is_empty() {
                     tabs.add();
                 } else if tabs.active == tab {
                     tabs.active = tabs.items[i.min(tabs.items.len() - 1)].id;
                 }
+                tabs.check_split();
                 self.insert(to, moved);
             }
             Action::Remove { id } if self.items.len() > 1 => {
