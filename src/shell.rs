@@ -9,37 +9,33 @@ use wry::{NewWindowResponse, WebContext, WebView, WebViewBuilderExtWindows, http
 const DOCUMENT: &str = "https://rux.localhost/";
 const CSP: &str = "default-src 'none'; script-src 'self'; style-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'";
 
+fn asset(path: &str) -> Option<(&'static str, &'static [u8])> {
+    const JS: &str = "text/javascript; charset=utf-8";
+    const CSS: &str = "text/css; charset=utf-8";
+    Some(match path {
+        "/" => (
+            "text/html; charset=utf-8",
+            include_bytes!("../ui/shell.html"),
+        ),
+        "/shell.js" => (JS, include_bytes!("../ui/shell.js")),
+        "/tabs.js" => (JS, include_bytes!("../ui/tabs.js")),
+        "/dashboard.js" => (JS, include_bytes!("../ui/dashboard.js")),
+        "/shell.css" => (CSS, include_bytes!("../ui/shell.css")),
+        "/tabs.css" => (CSS, include_bytes!("../ui/tabs.css")),
+        "/themes.css" => (CSS, include_bytes!("../ui/themes.css")),
+        "/dashboard.css" => (CSS, include_bytes!("../ui/dashboard.css")),
+        _ => return None,
+    })
+}
+
 pub fn create(window: &Window, context: &mut WebContext, proxy: &Proxy) -> Result<WebView> {
     let events = proxy.clone();
     let shell = engine::base(context)
         .with_https_scheme(true)
         .with_custom_protocol("rux".into(), |_, request| {
-            let resource: Option<(&str, &[u8])> = match (request.uri().host(), request.uri().path())
-            {
-                (Some("localhost"), "/") => Some((
-                    "text/html; charset=utf-8",
-                    include_bytes!("../ui/shell.html"),
-                )),
-                (Some("localhost"), "/shell.css") => {
-                    Some(("text/css; charset=utf-8", include_bytes!("../ui/shell.css")))
-                }
-                (Some("localhost"), "/shell.js") => Some((
-                    "text/javascript; charset=utf-8",
-                    include_bytes!("../ui/shell.js"),
-                )),
-                (Some("localhost"), "/tabs.js") => Some((
-                    "text/javascript; charset=utf-8",
-                    include_bytes!("../ui/tabs.js"),
-                )),
-                (Some("localhost"), "/tabs.css") => {
-                    Some(("text/css; charset=utf-8", include_bytes!("../ui/tabs.css")))
-                }
-                (Some("localhost"), "/themes.css") => Some((
-                    "text/css; charset=utf-8",
-                    include_bytes!("../ui/themes.css"),
-                )),
-                _ => None,
-            };
+            let resource = (request.uri().host() == Some("localhost"))
+                .then(|| asset(request.uri().path()))
+                .flatten();
             let (kind, bytes) = resource.unwrap_or(("text/plain", b""));
             Response::builder()
                 .status(if resource.is_some() { 200 } else { 404 })

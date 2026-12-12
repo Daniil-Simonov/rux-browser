@@ -7,6 +7,7 @@
 <link rel="stylesheet" href="/themes.css">
 <link rel="stylesheet" href="/shell.css">
 <link rel="stylesheet" href="/tabs.css">
+<link rel="stylesheet" href="/dashboard.css">
 </head>
 <body>
 <header>
@@ -28,6 +29,16 @@
 <button data-url="https://developer.mozilla.org/"><b class="tile mdn">M</b>MDN Web Docs<span>↗</span></button>
 <button data-url="https://codeberg.org/"><b class="tile code">⌁</b>Codeberg<span>↗</span></button>
 </div>
+<section id="dashboard" aria-labelledby="dashboardTitle">
+<h2 id="dashboardTitle">Rux Dashboard</h2>
+<div class="dashActions">
+<button id="dashTabs" aria-expanded="false" aria-controls="dashList"></button>
+<button id="dashGroups"></button>
+<button id="dashBookmarks"></button>
+<button id="dashHistory"></button>
+</div>
+<div id="dashList" hidden></div>
+</section>
 </div>
 </main>
 <section id="groupPanel" hidden aria-labelledby="groupHeading">

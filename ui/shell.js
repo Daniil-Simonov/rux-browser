@@ -1,3 +1,4 @@
+import { renderDashboard } from './dashboard.js';
 import { renderTabs } from './tabs.js';
 const byId = id => document.getElementById(id);
 const send = (op, args = {}) => window.ipc.postMessage(JSON.stringify({op, ...args}));
@@ -150,6 +151,7 @@ window.render = ({tabs,prefs,home,library,settings,startup,downloads,groupsOpen}
  const t = tabs.items.find(t => t.id === tabs.active), l = strings[prefs.language];
  document.documentElement.lang = prefs.language; document.documentElement.dataset.theme = prefs.theme;
  byId('home').hidden = !home || groupsOpen || !!library || settings || !!downloads;
+ renderDashboard({tabs,visible:!byId('home').hidden,language:prefs.language,l,byId,send});
  drawLibrary(library,l,settings,startup,downloads);byId('bookmark').disabled=!t.url;
  for(const id of ['library','bookmark','dismiss','nextPage','prevPage']) label(byId(id),l[id]);
  if (active !== t.id) { dirty = false; byId('query').value = ''; }

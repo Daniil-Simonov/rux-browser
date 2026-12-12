@@ -1,0 +1,26 @@
+#home { height:calc(100vh - 90px); min-height:0; overflow:auto; align-items:safe center; padding-bottom:6vh }
+#home .start { min-width:0 }
+.dashActions { display:grid; grid-template-columns:repeat(4,1fr); gap:8px }
+#dashboard button {
+  line-height:1.35; padding:11px 8px; border-radius:9px;
+  background:var(--surface); border:1px solid var(--line); font-size:13px;
+}
+#dashboard button:enabled:hover { background:var(--hover) }
+#dashTabs::after { content:" ▾" }
+#dashTabs[aria-expanded=true]::after { content:" ▴" }
+#dashboard button[aria-expanded=true] { border-color:var(--focus) }
+#dashList { margin-top:8px; display:grid; gap:4px }
+#home:has(#dashTabs[aria-expanded=true]) { padding-block:18px }
+.start:has(#dashTabs[aria-expanded=true]) .brand { margin-bottom:15px; gap:12px }
+.start:has(#dashTabs[aria-expanded=true]) h1 { font-size:48px }
+.start:has(#dashTabs[aria-expanded=true]) .hero { width:32px; height:32px }
+.start:has(#dashTabs[aria-expanded=true]) h2 { margin-top:15px }
+#dashList button { display:flex; gap:12px; min-width:0; align-items:center; padding-inline:14px }
+#dashList button:disabled { opacity:1; background:var(--hover) }
+#dashList span, #dashList small { text-overflow:ellipsis; white-space:nowrap; overflow:hidden; unicode-bidi:isolate }
+#dashList small { margin-left:auto; color:var(--muted); max-width:42%; flex:none }
+@media(max-width:600px) {
+  .dashActions { grid-template-columns:repeat(2,1fr) }
+  .links { flex-wrap:wrap }
+  .links button { min-width:126px }
+}
