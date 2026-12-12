@@ -65,6 +65,10 @@ mod tests {
             tabs.get_mut(id).unwrap().url = format!("https://example.org/{path}");
         }
         tabs.select(2);
+        let action =
+            serde_json::from_str(r#"{"kind":"create","name":"Работа","color":"blue"}"#).unwrap();
+        tabs.apply_group(action);
+        tabs.apply_group(crate::tabs::GroupAction::Toggle { id: 1 });
         let parent = std::env::var("RUX_TEST_PARENT_PID")
             .ok()
             .and_then(|s| s.parse::<u32>().ok());

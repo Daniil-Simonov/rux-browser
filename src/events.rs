@@ -27,6 +27,10 @@ pub enum Command {
     },
     Bookmark,
     TogglePin,
+    Groups,
+    Group {
+        action: crate::tabs::GroupAction,
+    },
     Dismiss,
     New,
     Close {

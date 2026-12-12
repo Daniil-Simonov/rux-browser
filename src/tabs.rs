@@ -1,5 +1,9 @@
 use serde::{Deserialize, Serialize};
 
+mod groups;
+pub use groups::GroupAction;
+use groups::{Group, Layout};
+
 pub type Id = u64;
 
 #[derive(Serialize, Default)]
@@ -8,6 +12,7 @@ pub struct Tab {
     pub title: String,
     pub url: String,
     pub pinned: bool,
+    pub group: Option<Id>,
     pub back: bool,
     pub forward: bool,
     pub error: Option<&'static str>,
@@ -18,6 +23,9 @@ pub struct Tabs {
     pub items: Vec<Tab>,
     pub active: Id,
     next: Id,
+    groups: Vec<Group>,
+    #[serde(skip)]
+    next_group: Id,
 }
 
 #[derive(Serialize, Deserialize, PartialEq, Eq, Clone, Default, Debug)]
@@ -26,11 +34,14 @@ pub struct Session {
     active: usize,
     #[serde(default)]
     pinned: usize,
+    #[serde(default, deserialize_with = "groups::read_layout")]
+    layout: Layout,
 }
 
 impl Tabs {
     pub fn session(&self) -> Session {
         Session {
+            layout: self.group_layout(),
             pinned: self.items.partition_point(|tab| tab.pinned),
             urls: self.items.iter().map(|t| t.url.clone()).collect(),
             active: self
@@ -53,6 +64,7 @@ impl Tabs {
         if tabs.items.is_empty() {
             tabs.add();
         }
+        tabs.restore_groups(session.layout);
         tabs.active = tabs.items[session.active.min(tabs.items.len() - 1)].id;
         tabs
     }
@@ -77,6 +89,7 @@ impl Tabs {
         };
         let mut tab = self.items.remove(index);
         tab.pinned = !tab.pinned;
+        tab.group = None;
         let boundary = self.items.partition_point(|t| t.pinned);
         self.items.insert(boundary, tab);
     }
@@ -136,6 +149,7 @@ mod tests {
             urls: vec!["file:///C:/test".into(), "javascript:alert(1)".into()],
             active: 100,
             pinned: 0,
+            ..Default::default()
         });
         assert!(tabs.items.iter().all(|t| t.url.is_empty()));
         assert_eq!(tabs.active, tabs.items[1].id);

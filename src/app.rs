@@ -79,6 +79,7 @@ pub fn run() -> Result<()> {
 enum Panel {
     Library(Collection, u32),
     Settings,
+    Groups,
     Downloads,
 }
 
@@ -180,6 +181,8 @@ impl App {
                 self.panel = Some(Panel::Library(list, page));
             }
             Command::Dismiss => self.panel = None,
+            Command::Groups => self.panel = Some(Panel::Groups),
+            Command::Group { action } => self.tabs.apply_group(action),
             Command::TogglePin => self.tabs.toggle_pin(),
             Command::Bookmark => {
                 if let Some(tab) = self.tabs.get_mut(id)
@@ -355,7 +358,7 @@ impl App {
         };
         let downloads = matches!(self.panel, Some(Panel::Downloads))
             .then(|| serde_json::json!(self.downloads.borrow().items()));
-        let state = serde_json::json!({ "downloads":downloads, "library":library, "settings":matches!(self.panel,Some(Panel::Settings)), "startup":self.startup, "tabs": self.tabs, "prefs": self.prefs,
+        let state = serde_json::json!({ "groupsOpen":matches!(self.panel,Some(Panel::Groups)), "downloads":downloads, "library":library, "settings":matches!(self.panel,Some(Panel::Settings)), "startup":self.startup, "tabs": self.tabs, "prefs": self.prefs,
             "home": !self.pages.contains_key(&self.tabs.active) });
         self.shell
             .evaluate_script(&format!("window.render?.({state})"))?;
