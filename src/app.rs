@@ -253,7 +253,7 @@ impl App {
                     }
                 }
             }
-            Command::Language | Command::Theme => {
+            Command::Language | Command::Theme | Command::SetTheme { .. } => {
                 let mut next = self.prefs;
                 match command {
                     Command::Language => {
@@ -262,11 +262,12 @@ impl App {
                             Language::En => Language::Ru,
                         }
                     }
+                    Command::SetTheme { theme } => next.theme = theme,
                     _ => {
                         next.theme = match next.theme {
                             Theme::System => Theme::Light,
                             Theme::Light => Theme::Dark,
-                            Theme::Dark => Theme::System,
+                            Theme::Dark | Theme::Sand | Theme::Ocean => Theme::System,
                         }
                     }
                 }

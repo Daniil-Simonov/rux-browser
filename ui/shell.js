@@ -9,6 +9,12 @@ Object.assign(strings.ru,{history:'История',bookmarks:'Закладки',
 Object.assign(strings.en,{history:'History',bookmarks:'Bookmarks',bookmark:'Add bookmark',library:'Library',dismiss:'Close panel',remove:'Remove entry',empty:'No entries yet',prevPage:'Previous page',nextPage:'Next page'});
 Object.assign(strings.ru,{settings:'Настройки',engineLabel:'Поисковая система',restoreLabel:'Восстанавливать вкладки при запуске'});
 Object.assign(strings.en,{settings:'Settings',engineLabel:'Search engine',restoreLabel:'Restore tabs on startup'});
+Object.assign(strings.ru,{sand:'Песок',ocean:'Океан'});
+Object.assign(strings.en,{sand:'Sand',ocean:'Ocean'});
+const palettes = document.querySelectorAll('[data-palette]');
+for (const button of palettes) {
+ button.onclick = () => send('setTheme',{theme:button.dataset.palette});
+}
 byId('settings').onclick=()=>send('settings');
 byId('restore').onchange=e=>send('setRestore',{enabled:e.target.checked});
 byId('searchEngine').onchange=e=>send('setSearch',{engine:e.target.value});
@@ -150,6 +156,10 @@ window.render = ({tabs,prefs,home,library,settings,startup,downloads,groupsOpen}
  active = t.id; address.dataset.url = t.url;
  if (!dirty) address.value = t.url;
  for (const id of ['new','back','forward','reload','language','submit']) label(byId(id),l[id]);
+ if (settings) for (const button of palettes) {
+   button.textContent = l[button.dataset.palette];
+   button.setAttribute('aria-pressed',String(prefs.theme===button.dataset.palette));
+ }
  label(byId('theme'), l.theme + ' · ' + l[prefs.theme]);
  byId('language').textContent = prefs.language === 'ru' ? 'EN' : 'RU';
  for (const field of ['address','query']) { byId(field).placeholder = l[field]; label(byId(field),l[field]); }

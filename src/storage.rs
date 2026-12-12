@@ -19,12 +19,14 @@ pub enum Language {
     Ru,
     En,
 }
-#[derive(Clone, Copy, Serialize, PartialEq, Eq, Debug)]
+#[derive(Clone, Copy, Serialize, serde::Deserialize, PartialEq, Eq, Debug)]
 #[serde(rename_all = "lowercase")]
 pub enum Theme {
     System,
     Light,
     Dark,
+    Sand,
+    Ocean,
 }
 
 pub struct Profile {
@@ -113,6 +115,8 @@ impl Profile {
                     },
                     theme: match theme.as_str() {
                         "dark" => Theme::Dark,
+                        "sand" => Theme::Sand,
+                        "ocean" => Theme::Ocean,
                         "light" => Theme::Light,
                         _ => Theme::System,
                     },
@@ -131,6 +135,8 @@ impl Profile {
                 },
                 match prefs.theme {
                     Theme::Dark => "dark",
+                    Theme::Sand => "sand",
+                    Theme::Ocean => "ocean",
                     Theme::Light => "light",
                     Theme::System => "system",
                 }
@@ -203,6 +209,38 @@ mod tests {
             .unwrap();
         assert_eq!(language, "en");
     }
+    #[test]
+    fn palette_commands_round_trip_and_unknown_themes_fall_back() {
+        let p = Profile::init(Connection::open_in_memory().unwrap(), PathBuf::new()).unwrap();
+        for theme in [
+            Theme::System,
+            Theme::Light,
+            Theme::Dark,
+            Theme::Sand,
+            Theme::Ocean,
+        ] {
+            p.save(Preferences {
+                language: Language::En,
+                theme,
+            })
+            .unwrap();
+            assert_eq!(p.read().unwrap().theme, theme);
+            let wire = serde_json::json!({"op":"setTheme","theme":theme});
+            assert!(
+                matches!(serde_json::from_value(wire), Ok(crate::events::Command::SetTheme{theme:value}) if value==theme)
+            );
+        }
+        assert!(
+            serde_json::from_str::<crate::events::Command>(
+                r#"{"op":"setTheme","theme":"external"}"#
+            )
+            .is_err()
+        );
+        p.db.execute("UPDATE preferences SET theme='external'", [])
+            .unwrap();
+        assert_eq!(p.read().unwrap().theme, Theme::System);
+    }
+
     #[test]
     fn preferences_round_trip() {
         let profile = Profile::init(Connection::open_in_memory().unwrap(), PathBuf::new()).unwrap();

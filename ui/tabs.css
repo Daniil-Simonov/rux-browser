@@ -29,7 +29,7 @@
 .groupRow select, .groupRow input {
   border:1px solid var(--line); background:var(--surface); max-width:48%;
 }
-.groupRow input:focus { box-shadow:0 0 0 2px var(--group-focus,#719647) }
+.groupRow input:focus { box-shadow:0 0 0 2px var(--focus) }
 #groupForm { flex-wrap:wrap; padding-bottom:18px }
 #groupName { min-width:118px }
 #groupSubmit { background:var(--accent); color:#182114; padding-inline:16px; font-weight:600 }
@@ -39,4 +39,3 @@
 }
 #moveHeading { letter-spacing:normal; text-transform:none; font-size:20px; margin:28px 0 10px }
 #moveList select { width:42% }
-#groupPanel:has(#groupName:focus) #groupForm { scroll-margin:16px }

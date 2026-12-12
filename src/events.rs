@@ -49,6 +49,9 @@ pub enum Command {
     Next,
     Previous,
     CloseActive,
+    SetTheme {
+        theme: crate::storage::Theme,
+    },
     Theme,
     Language,
 }

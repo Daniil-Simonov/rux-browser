@@ -4,6 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Rux Browser</title>
+<link rel="stylesheet" href="/themes.css">
 <link rel="stylesheet" href="/shell.css">
 <link rel="stylesheet" href="/tabs.css">
 </head>
@@ -47,6 +48,11 @@
 <h1 id="deskTitle"></h1><div id="rows"></div>
 <div id="transfers" hidden></div>
 <div id="options" hidden>
+<h2 id="themeHeading">Rux Themes</h2>
+<div id="palettes" role="group" aria-labelledby="themeHeading">
+<button data-palette="system"></button><button data-palette="light"></button>
+<button data-palette="dark"></button><button data-palette="sand"></button><button data-palette="ocean"></button>
+</div>
 <label><span id="engineLabel"></span><select id="searchEngine"><option value="duckduckgo">DuckDuckGo</option><option value="google">Google</option><option value="bing">Bing</option></select></label>
 <label><span id="restoreLabel"></span><input type="checkbox" id="restore"></label>
 </div>
