@@ -4,7 +4,10 @@ use crate::{
     events::{Command, Event, Proxy},
     navigation,
     storage::{Collection, Language, Preferences, Profile, Startup, Theme},
-    tabs::{Id, Session, Tabs},
+    tabs::{
+        Id,
+        spaces::{Snapshot, Workspaces},
+    },
 };
 use std::collections::HashMap;
 use tao::{
@@ -21,7 +24,7 @@ pub fn run() -> Result<()> {
     let profile = Profile::open()?;
     let prefs = profile.read()?;
     let (startup, session) = profile.startup()?;
-    let tabs = Tabs::restore(session);
+    let spaces = Workspaces::restore(session);
     let window = WindowBuilder::new()
         .with_title("Rux Browser")
         .with_inner_size(LogicalSize::new(1080., 720.))
@@ -42,8 +45,8 @@ pub fn run() -> Result<()> {
         downloads: Downloads::default(),
         panel: None,
         startup,
-        saved: tabs.session(),
-        tabs,
+        saved: spaces.session(),
+        spaces,
         proxy,
     };
     app.layout()?;
@@ -67,7 +70,7 @@ pub fn run() -> Result<()> {
         };
         if result.is_err() {
             eprintln!("Rux: operation failed");
-            if let Some(tab) = app.tabs.get_mut(app.tabs.active) {
+            if let Some(tab) = app.spaces.get_mut(app.spaces.tabs().active) {
                 tab.error = Some("operation");
             }
             let _ = app.layout();
@@ -82,6 +85,7 @@ enum Panel {
     Settings,
     Groups,
     Palette,
+    Spaces,
     Downloads,
 }
 
@@ -91,14 +95,14 @@ struct App {
     downloads: Downloads,
     panel: Option<Panel>,
     startup: Startup,
-    saved: Session,
+    saved: Snapshot,
     context: WebContext,
     _shell_context: WebContext,
     window: Window,
     profile: Profile,
     search: std::sync::mpsc::Sender<String>,
     prefs: Preferences,
-    tabs: Tabs,
+    spaces: Workspaces,
     proxy: Proxy,
 }
 
@@ -113,7 +117,7 @@ impl App {
                 return Ok(());
             }
             Event::Command(Command::Dashboard { save }) => {
-                if self.panel.is_none() && !self.pages.contains_key(&self.tabs.active) {
+                if self.panel.is_none() && !self.pages.contains_key(&self.spaces.tabs().active) {
                     let result = self.profile.dashboard_view(save)?;
                     self.shell
                         .evaluate_script(&format!("window.updateDashboard?.({result})"))?;
@@ -135,7 +139,7 @@ impl App {
             }
             Event::Command(command) => self.command(command)?,
             Event::Changed(id) => {
-                if let (Some(tab), Some(view)) = (self.tabs.get_mut(id), self.pages.get(&id)) {
+                if let (Some(tab), Some(view)) = (self.spaces.get_mut(id), self.pages.get(&id)) {
                     let url = view.url()?;
                     if navigation::allowed(&url) {
                         tab.url = url;
@@ -145,21 +149,21 @@ impl App {
             }
             Event::Visited(url, title) => self.profile.record(Collection::History, &url, &title)?,
             Event::Title(id, title) => {
-                if let Some(tab) = self.tabs.get_mut(id) {
+                if let Some(tab) = self.spaces.get_mut(id) {
                     tab.title = title;
                 }
             }
             Event::Status(id, error) => {
-                if let Some(tab) = self.tabs.get_mut(id) {
+                if let Some(tab) = self.spaces.get_mut(id) {
                     let resize = tab.error.is_some() != error.is_some();
                     tab.error = error;
-                    if id == self.tabs.active && resize {
+                    if id == self.spaces.tabs().active && resize {
                         self.layout()?;
                     }
                 }
             }
         }
-        let snapshot = self.tabs.session();
+        let snapshot = self.spaces.session();
         if self.startup.restore && self.saved != snapshot {
             self.profile.save_startup(self.startup, &snapshot)?;
             self.saved = snapshot;
@@ -168,7 +172,7 @@ impl App {
     }
 
     fn command(&mut self, command: Command) -> Result<()> {
-        let id = self.tabs.active;
+        let id = self.spaces.tabs().active;
         let mut focus_address = false;
         if matches!(self.panel, Some(Panel::Palette))
             && matches!(
@@ -200,7 +204,7 @@ impl App {
                     search: engine,
                     ..self.startup
                 };
-                self.profile.save_startup(next, &self.tabs.session())?;
+                self.profile.save_startup(next, &self.spaces.session())?;
                 self.startup = next;
             }
             Command::SetRestore { enabled } => {
@@ -208,7 +212,7 @@ impl App {
                     restore: enabled,
                     ..self.startup
                 };
-                let session = self.tabs.session();
+                let session = self.spaces.session();
                 self.profile.save_startup(next, &session)?;
                 self.startup = next;
                 self.saved = session;
@@ -221,16 +225,28 @@ impl App {
                 self.panel =
                     (!matches!(self.panel, Some(Panel::Palette))).then_some(Panel::Palette);
             }
+            Command::Spaces => self.panel = Some(Panel::Spaces),
+            Command::Workspace { action } => {
+                let switch = matches!(action, crate::tabs::spaces::Action::Select { .. });
+                self.spaces.apply(action);
+                if switch {
+                    self.panel = None;
+                }
+            }
+            Command::CycleSpace { step } => {
+                self.panel = None;
+                self.spaces.cycle(step as isize);
+            }
             Command::Groups => self.panel = Some(Panel::Groups),
-            Command::Group { action } => self.tabs.apply_group(action),
-            Command::TogglePin => self.tabs.toggle_pin(),
+            Command::Group { action } => self.spaces.tabs_mut().apply_group(action),
+            Command::TogglePin => self.spaces.tabs_mut().toggle_pin(),
             Command::Favorite { id, enabled } => {
                 if matches!(self.panel, Some(Panel::Library(Collection::Bookmarks, _))) {
                     self.profile.favorite(id, enabled)?;
                 }
             }
             Command::Bookmark => {
-                if let Some(tab) = self.tabs.get_mut(id)
+                if let Some(tab) = self.spaces.get_mut(id)
                     && navigation::allowed(&tab.url)
                 {
                     self.profile
@@ -250,25 +266,25 @@ impl App {
             Command::Focus => focus_address = true,
             Command::New => {
                 self.panel = None;
-                self.tabs.add();
+                self.spaces.tabs_mut().add();
                 focus_address = true;
             }
             Command::CloseActive => return self.command(Command::Close { id }),
             Command::Close { id } => {
                 self.downloads.borrow_mut().cancel_pending(Some(id));
                 self.pages.remove(&id);
-                self.tabs.close(id);
+                self.spaces.tabs_mut().close(id);
             }
             Command::Select { id } => {
                 self.panel = None;
-                self.tabs.select(id);
+                self.spaces.tabs_mut().select(id);
             }
-            Command::Next => self.tabs.cycle(1),
-            Command::Previous => self.tabs.cycle(-1),
+            Command::Next => self.spaces.tabs_mut().cycle(1),
+            Command::Previous => self.spaces.tabs_mut().cycle(-1),
             Command::Navigate { value } => {
                 self.panel = None;
                 let Ok(url) = navigation::resolve(&value, self.startup.search) else {
-                    if let Some(tab) = self.tabs.get_mut(id) {
+                    if let Some(tab) = self.spaces.get_mut(id) {
                         tab.error = Some("invalid");
                     }
                     return self.layout();
@@ -283,7 +299,7 @@ impl App {
                 } else if let Some(page) = self.pages.get(&id) {
                     page.load_url(url.as_str())?;
                 }
-                if let Some(tab) = self.tabs.get_mut(id) {
+                if let Some(tab) = self.spaces.get_mut(id) {
                     tab.error = None;
                 }
             }
@@ -334,20 +350,25 @@ impl App {
             }
         }
         if self.panel.is_none()
-            && !self.pages.contains_key(&self.tabs.active)
-            && let Some(url) = self.tabs.active_url().map(str::to_owned)
+            && !self.pages.contains_key(&self.spaces.tabs().active)
+            && let Some(url) = self.spaces.tabs().active_url().map(str::to_owned)
         {
             let (_, content) = self.bounds();
             let page = engine::page(
                 &self.window,
                 &mut self.context,
-                self.tabs.active,
+                self.spaces.tabs().active,
                 &self.proxy,
                 content,
             )?;
-            Manager::attach(&self.downloads, &page, self.tabs.active, &self.proxy)?;
+            Manager::attach(
+                &self.downloads,
+                &page,
+                self.spaces.tabs().active,
+                &self.proxy,
+            )?;
             page.load_url(&url)?;
-            self.pages.insert(self.tabs.active, page);
+            self.pages.insert(self.spaces.tabs().active, page);
         }
         self.layout()?;
         if focus_address {
@@ -355,7 +376,7 @@ impl App {
             self.shell.evaluate_script("window.focusAddress()")?;
         } else if let Some(page) = self
             .pages
-            .get(&self.tabs.active)
+            .get(&self.spaces.tabs().active)
             .filter(|_| self.panel.is_none())
         {
             page.focus()?;
@@ -368,16 +389,17 @@ impl App {
     fn bounds(&self) -> (Rect, Rect) {
         let size = self.window.inner_size();
         let error = self
-            .tabs
+            .spaces
+            .tabs()
             .items
             .iter()
-            .find(|t| t.id == self.tabs.active)
+            .find(|t| t.id == self.spaces.tabs().active)
             .is_some_and(|t| t.error.is_some());
         view_bounds(
             size,
             self.window.scale_factor(),
             error,
-            self.pages.contains_key(&self.tabs.active) && self.panel.is_none(),
+            self.pages.contains_key(&self.spaces.tabs().active) && self.panel.is_none(),
         )
     }
 
@@ -385,7 +407,7 @@ impl App {
         let (shell, content) = self.bounds();
         self.shell.set_bounds(shell)?;
         for (&id, page) in &self.pages {
-            let active = id == self.tabs.active && self.panel.is_none();
+            let active = id == self.spaces.tabs().active && self.panel.is_none();
             if active {
                 page.set_bounds(content)?;
             }
@@ -406,15 +428,17 @@ impl App {
         let downloads = matches!(self.panel, Some(Panel::Downloads))
             .then(|| serde_json::json!(self.downloads.borrow().items()));
         let state = serde_json::json!({
+            "spaces": self.spaces.view(),
+            "spacesOpen":matches!(self.panel,Some(Panel::Spaces)),
             "commandsOpen": matches!(self.panel,Some(Panel::Palette)),
             "groupsOpen": matches!(self.panel,Some(Panel::Groups)),
             "downloads": downloads,
             "library": library,
             "settings": matches!(self.panel,Some(Panel::Settings)),
             "startup":self.startup,
-            "tabs":self.tabs,
+            "tabs":self.spaces.tabs(),
             "prefs":self.prefs,
-            "home":!self.pages.contains_key(&self.tabs.active)
+            "home":!self.pages.contains_key(&self.spaces.tabs().active)
         });
         self.shell
             .evaluate_script(&format!("window.render?.({state})"))?;

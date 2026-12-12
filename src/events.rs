@@ -36,6 +36,13 @@ pub enum Command {
     TogglePin,
     Groups,
     Palette,
+    Spaces,
+    Workspace {
+        action: crate::tabs::spaces::Action,
+    },
+    CycleSpace {
+        step: i8,
+    },
     Find {
         query: String,
     },

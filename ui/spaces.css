@@ -1,0 +1,12 @@
+#spaces { border-bottom:3px solid var(--group); font-size:17px }
+#spacePanel { max-width:860px; margin:auto; padding:24px; overflow:auto; height:calc(100vh - 90px) }
+body:has(#status:not([hidden])) #spacePanel { height:calc(100vh - 122px) }
+#spaceTitle { flex:1; font-size:30px; letter-spacing:-.03em }
+#spaceInfo { color:var(--muted); line-height:1.55 }
+#spaceForm,#spaceList .groupRow { flex-wrap:wrap }
+#spaceForm input { min-width:140px }
+#spaceSubmit { background:var(--accent); color:var(--on-accent,#182114) }
+#spaceList .groupRow { border-top:1px solid var(--line) }
+#spaceList .groupLabel { flex:1; min-width:130px }
+#spaceList [aria-current=true] { background:var(--hover); color:var(--on-panel,var(--ink)) }
+#spaceList button:disabled { display:none }

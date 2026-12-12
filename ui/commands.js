@@ -11,6 +11,7 @@ export function commandList(tabs,l,language) {
   const actions = [
     {title:l.new,op:'new',hint:'Ctrl+T'},
     {title:words.groups,op:'groups',hint:'Ctrl+Shift+G'},
+    {title:language==='ru'?'Рабочие пространства':'Workspaces',op:'spaces',hint:'Ctrl+Shift+E'},
     {title:l.bookmarks,op:'library',args:{list:'bookmarks',page:0}},
     {title:l.history,op:'library',args:{list:'history',page:0},hint:'Ctrl+H'},
     {title:l.downloads,op:'downloads',hint:'Ctrl+J'},

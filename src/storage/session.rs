@@ -1,5 +1,5 @@
 use super::Profile;
-use crate::{navigation::Search, tabs::Session};
+use crate::{navigation::Search, tabs::spaces::Snapshot};
 use rusqlite::{Result, params};
 use serde::Serialize;
 
@@ -10,7 +10,7 @@ pub struct Startup {
 }
 
 impl Profile {
-    pub fn startup(&self) -> Result<(Startup, Session)> {
+    pub fn startup(&self) -> Result<(Startup, Snapshot)> {
         self.db.query_row(
             "SELECT search,restore,session FROM startup WHERE id=1",
             [],
@@ -28,7 +28,7 @@ impl Profile {
                         .and_then(|s| serde_json::from_str(s).ok())
                         .unwrap_or_default()
                 } else {
-                    Session::default()
+                    Snapshot::default()
                 };
                 Ok((Startup { search, restore }, session))
             },
@@ -38,7 +38,7 @@ impl Profile {
     pub fn save_startup(
         &self,
         settings: Startup,
-        session: &Session,
+        session: &Snapshot,
     ) -> Result<(), Box<dyn std::error::Error>> {
         let json = if settings.restore {
             Some(serde_json::to_string(session)?)
@@ -99,7 +99,7 @@ mod tests {
                         search: Search::Google,
                         restore: true,
                     },
-                    &tabs.session(),
+                    &Snapshot::Legacy(tabs.session()),
                 )
                 .unwrap();
             // Simulate process loss during the next, uncommitted write.
@@ -126,7 +126,12 @@ mod tests {
         .unwrap();
         let (settings, saved) = profile.startup().unwrap();
         assert_eq!(settings.search, Search::Google);
-        assert_eq!(Tabs::restore(saved).session(), tabs.session());
+        assert_eq!(
+            crate::tabs::spaces::Workspaces::restore(saved)
+                .tabs()
+                .session(),
+            tabs.session()
+        );
         drop(profile);
         let journal = path.with_extension("sqlite3-journal");
         std::fs::remove_file(path).unwrap();
@@ -151,13 +156,20 @@ mod tests {
             search: Search::Bing,
             restore: true,
         };
-        p.save_startup(settings, &tabs.session()).unwrap();
+        p.save_startup(settings, &Snapshot::Legacy(tabs.session()))
+            .unwrap();
         let (stored, saved) = p.startup().unwrap();
         assert_eq!(stored.search, Search::Bing);
-        assert_eq!(Tabs::restore(saved).session(), tabs.session());
+        assert_eq!(
+            crate::tabs::spaces::Workspaces::restore(saved)
+                .tabs()
+                .session(),
+            tabs.session()
+        );
         settings.restore = false;
-        p.save_startup(settings, &tabs.session()).unwrap();
-        assert_eq!(p.startup().unwrap().1, Session::default());
+        p.save_startup(settings, &Snapshot::Legacy(tabs.session()))
+            .unwrap();
+        assert_eq!(p.startup().unwrap().1, Snapshot::default());
         let present: bool =
             p.db.query_row("SELECT session IS NOT NULL FROM startup", [], |r| r.get(0))
                 .unwrap();

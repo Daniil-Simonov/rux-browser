@@ -1,6 +1,7 @@
 use serde::{Deserialize, Serialize};
 
 mod groups;
+pub mod spaces;
 pub use groups::GroupAction;
 use groups::{Group, Layout};
 
