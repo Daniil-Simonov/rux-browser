@@ -180,6 +180,7 @@ impl App {
                 self.panel = Some(Panel::Library(list, page));
             }
             Command::Dismiss => self.panel = None,
+            Command::TogglePin => self.tabs.toggle_pin(),
             Command::Bookmark => {
                 if let Some(tab) = self.tabs.get_mut(id)
                     && navigation::allowed(&tab.url)

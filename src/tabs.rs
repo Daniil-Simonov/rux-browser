@@ -7,6 +7,7 @@ pub struct Tab {
     pub id: Id,
     pub title: String,
     pub url: String,
+    pub pinned: bool,
     pub back: bool,
     pub forward: bool,
     pub error: Option<&'static str>,
@@ -23,11 +24,14 @@ pub struct Tabs {
 pub struct Session {
     urls: Vec<String>,
     active: usize,
+    #[serde(default)]
+    pinned: usize,
 }
 
 impl Tabs {
     pub fn session(&self) -> Session {
         Session {
+            pinned: self.items.partition_point(|tab| tab.pinned),
             urls: self.items.iter().map(|t| t.url.clone()).collect(),
             active: self
                 .items
@@ -38,10 +42,12 @@ impl Tabs {
     }
     pub fn restore(session: Session) -> Self {
         let mut tabs = Self::default();
-        for url in session.urls {
+        for (index, url) in session.urls.into_iter().enumerate() {
             let id = tabs.add();
+            let tab = tabs.get_mut(id).unwrap();
+            tab.pinned = index < session.pinned;
             if crate::navigation::allowed(&url) {
-                tabs.get_mut(id).unwrap().url = url;
+                tab.url = url;
             }
         }
         if tabs.items.is_empty() {
@@ -65,6 +71,16 @@ impl Tabs {
         });
         self.active
     }
+    pub fn toggle_pin(&mut self) {
+        let Some(index) = self.items.iter().position(|tab| tab.id == self.active) else {
+            return;
+        };
+        let mut tab = self.items.remove(index);
+        tab.pinned = !tab.pinned;
+        let boundary = self.items.partition_point(|t| t.pinned);
+        self.items.insert(boundary, tab);
+    }
+
     pub fn select(&mut self, id: Id) {
         if self.items.iter().any(|t| t.id == id) {
             self.active = id;
@@ -96,10 +112,30 @@ impl Tabs {
 mod tests {
     use super::*;
     #[test]
+    fn pinning_moves_the_active_tab_and_preserves_a_legacy_session() {
+        let old = r#"{"urls":["https://a.org/","https://b.org/","https://c.org/"],"active":2}"#;
+        let mut tabs = Tabs::restore(serde_json::from_str(old).unwrap());
+        assert_eq!(tabs.session().pinned, 0);
+        tabs.toggle_pin();
+        assert_eq!(tabs.items[0].id, tabs.active);
+        assert!(tabs.items[0].pinned);
+        tabs.select(2);
+        tabs.toggle_pin();
+        let mut reopened = Tabs::restore(tabs.session());
+        assert_eq!(reopened.session(), tabs.session());
+        assert_eq!(reopened.active_url(), Some("https://b.org/"));
+        reopened.toggle_pin();
+        assert_eq!(reopened.session().pinned, 1);
+        assert_eq!(reopened.items[0].url, "https://c.org/");
+        reopened.close(reopened.items[0].id);
+        assert_eq!(reopened.session().pinned, 0);
+    }
+    #[test]
     fn invalid_restored_addresses_stay_blank() {
         let tabs = Tabs::restore(Session {
             urls: vec!["file:///C:/test".into(), "javascript:alert(1)".into()],
             active: 100,
+            pinned: 0,
         });
         assert!(tabs.items.iter().all(|t| t.url.is_empty()));
         assert_eq!(tabs.active, tabs.items[1].id);

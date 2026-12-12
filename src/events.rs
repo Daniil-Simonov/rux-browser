@@ -26,6 +26,7 @@ pub enum Command {
         id: i64,
     },
     Bookmark,
+    TogglePin,
     Dismiss,
     New,
     Close {
