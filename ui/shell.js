@@ -1,3 +1,4 @@
+import { renderCommands } from './commands.js';
 import { renderDashboard } from './dashboard.js';
 import { renderTabs } from './tabs.js';
 const byId = id => document.getElementById(id);
@@ -147,10 +148,11 @@ for (const [form, field] of [['bar','address'],['searchbar','query']]) {
 }
 for (const link of document.querySelectorAll('[data-url]')) link.onclick = () => send('navigate',{value:link.dataset.url});
 function label(el, text) { el.title = text; el.setAttribute('aria-label', text); }
-window.render = ({tabs,prefs,home,library,settings,startup,downloads,groupsOpen}) => {
+window.render = ({tabs,prefs,home,library,settings,startup,downloads,groupsOpen,commandsOpen}) => {
  const t = tabs.items.find(t => t.id === tabs.active), l = strings[prefs.language];
  document.documentElement.lang = prefs.language; document.documentElement.dataset.theme = prefs.theme;
- byId('home').hidden = !home || groupsOpen || !!library || settings || !!downloads;
+ byId('home').hidden = !home || commandsOpen || groupsOpen || !!library || settings || !!downloads;
+ renderCommands({open:commandsOpen,tabs,l,language:prefs.language,send,byId,label});
  renderDashboard({tabs,visible:!byId('home').hidden,language:prefs.language,l,byId,send});
  drawLibrary(library,l,settings,startup,downloads);byId('bookmark').disabled=!t.url;
  for(const id of ['library','bookmark','dismiss','nextPage','prevPage']) label(byId(id),l[id]);

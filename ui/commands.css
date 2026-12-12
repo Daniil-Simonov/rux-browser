@@ -1,0 +1,25 @@
+#commands { display:grid; place-items:center; padding:0 }
+#commands .mark { margin:0 }
+#commandPanel {
+  width:min(660px,100%); margin:auto; padding:12px 20px;
+  height:calc(100vh - 90px); display:flex; flex-direction:column; gap:10px;
+}
+.commandHead { display:flex; justify-content:space-between; align-items:center }
+.commandHead h2 { font-size:18px; margin:0; color:var(--ink) }
+#commandQuery {
+  flex:none; width:100%; padding:12px; font-size:16px; border-radius:9px;
+  background:var(--surface); border:1px solid var(--line);
+}
+#commandQuery:focus { box-shadow:inset 0 0 0 2px var(--focus) }
+#commandResults { overflow:auto; min-height:0 }
+#commandResults [role=option] {
+  display:flex; justify-content:space-between; align-items:center;
+  gap:12px; padding:11px 14px; cursor:pointer; border-radius:8px;
+}
+#commandResults [role=option]:hover { background:var(--hover) }
+#commandResults [aria-selected=true] { background:var(--surface); box-shadow:inset 3px 0 var(--focus) }
+#commandResults span, #commandResults small {
+  white-space:nowrap; text-overflow:ellipsis; overflow:hidden; unicode-bidi:isolate;
+}
+#commandResults small { flex:none; max-width:42%; color:var(--muted) }
+#commandHint { margin:0; font-size:12px; color:var(--muted); white-space:pre-wrap }

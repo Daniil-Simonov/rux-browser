@@ -8,10 +8,11 @@
 <link rel="stylesheet" href="/shell.css">
 <link rel="stylesheet" href="/tabs.css">
 <link rel="stylesheet" href="/dashboard.css">
+<link rel="stylesheet" href="/commands.css">
 </head>
 <body>
 <header>
-<div class="strip"><span class="mark small" aria-hidden="true"></span><div id="tabs" role="tablist"></div><button id="new" class="icon">＋</button><button id="groups" class="icon">▤</button><button id="pin" class="icon"><span aria-hidden="true"></span></button></div>
+<div class="strip"><button id="commands" class="icon"><span class="mark small" aria-hidden="true"></span></button><div id="tabs" role="tablist"></div><button id="new" class="icon">＋</button><button id="groups" class="icon">▤</button><button id="pin" class="icon"><span aria-hidden="true"></span></button></div>
 <div class="tools">
 <button id="back" class="icon">←</button><button id="forward" class="icon">→</button><button id="reload" class="icon">↻</button>
 <form id="bar"><span class="glass" aria-hidden="true"></span><input id="address" autocomplete="off" spellcheck="false" maxlength="8192"></form>
@@ -41,6 +42,12 @@
 </section>
 </div>
 </main>
+<section id="commandPanel" hidden aria-labelledby="commandTitle">
+<div class="commandHead"><h2 id="commandTitle">Rux Command</h2><button class="icon" id="commandClose">×</button></div>
+<input role="combobox" id="commandQuery" aria-controls="commandResults" aria-autocomplete="list" aria-expanded="true" autocomplete="off" spellcheck="false" maxlength="160">
+<div id="commandResults" role="listbox"></div>
+<p role="status" id="commandHint"></p>
+</section>
 <section id="groupPanel" hidden aria-labelledby="groupHeading">
 <div class="groupRow"><h1 id="groupHeading"></h1><button id="groupClose" class="icon">×</button></div>
 <p id="groupInfo"></p>

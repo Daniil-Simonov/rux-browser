@@ -24,6 +24,8 @@ fn asset(path: &str) -> Option<(&'static str, &'static [u8])> {
         "/tabs.css" => (CSS, include_bytes!("../ui/tabs.css")),
         "/themes.css" => (CSS, include_bytes!("../ui/themes.css")),
         "/dashboard.css" => (CSS, include_bytes!("../ui/dashboard.css")),
+        "/commands.js" => (JS, include_bytes!("../ui/commands.js")),
+        "/commands.css" => (CSS, include_bytes!("../ui/commands.css")),
         _ => return None,
     })
 }

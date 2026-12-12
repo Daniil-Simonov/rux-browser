@@ -28,6 +28,10 @@ pub enum Command {
     Bookmark,
     TogglePin,
     Groups,
+    Palette,
+    Find {
+        query: String,
+    },
     Group {
         action: crate::tabs::GroupAction,
     },
@@ -61,6 +65,7 @@ pub enum Event {
     Command(Command),
     Changed(Id),
     Transfer,
+    Matches(serde_json::Value),
     Visited(String, String),
     Title(Id, String),
     Status(Id, Option<&'static str>),

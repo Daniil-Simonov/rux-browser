@@ -173,6 +173,7 @@ pub fn shortcuts(view: &WebView, proxy: &Proxy) -> Result<()> {
                         list: crate::storage::Collection::History,
                         page: 0,
                     },
+                    (true, false, _, 0x4b) => Command::Palette,
                     (true, false, true, 0x47) => Command::Groups,
                     (true, false, true, 0x50) => Command::TogglePin,
                     (true, false, false, 0x44) => Command::Bookmark,

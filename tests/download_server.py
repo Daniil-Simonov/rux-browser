@@ -11,8 +11,12 @@ class TestPages(BaseHTTPRequestHandler):
             self.send_response(200)
             self.send_header("Content-Type", "text/html")
             self.end_headers()
+            ticker = (
+                "<script>let n=0;setInterval(()=>document.title='Live '+(++n),500)</script>"
+                if self.path == "/live" else ""
+            )
             self.wfile.write((
-                f"<title>QA {title}</title><h1>Page {title}</h1>"
+                f"<title>QA {title}</title><h1>Page {title}</h1>{ticker}"
                 '<p><a href="/small">Small</a><p><a href="/slow">Slow</a>'
                 '<p><a href="/broken">Broken</a>'
             ).encode())

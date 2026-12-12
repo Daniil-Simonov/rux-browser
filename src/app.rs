@@ -36,6 +36,7 @@ pub fn run() -> Result<()> {
         context,
         _shell_context: shell_context,
         window,
+        search: profile.search_worker(proxy.clone())?,
         profile,
         prefs,
         downloads: Downloads::default(),
@@ -80,6 +81,7 @@ enum Panel {
     Library(Collection, u32),
     Settings,
     Groups,
+    Palette,
     Downloads,
 }
 
@@ -94,6 +96,7 @@ struct App {
     _shell_context: WebContext,
     window: Window,
     profile: Profile,
+    search: std::sync::mpsc::Sender<String>,
     prefs: Preferences,
     tabs: Tabs,
     proxy: Proxy,
@@ -106,6 +109,19 @@ impl App {
                 self.downloads.borrow_mut().update();
                 if matches!(self.panel, Some(Panel::Downloads)) {
                     self.render()?;
+                }
+                return Ok(());
+            }
+            Event::Command(Command::Find { query }) => {
+                if matches!(self.panel, Some(Panel::Palette)) && query.len() <= 640 {
+                    self.search.send(query)?;
+                }
+                return Ok(());
+            }
+            Event::Matches(result) => {
+                if matches!(self.panel, Some(Panel::Palette)) {
+                    self.shell
+                        .evaluate_script(&format!("window.libraryMatches?.({result})"))?;
                 }
                 return Ok(());
             }
@@ -146,6 +162,18 @@ impl App {
     fn command(&mut self, command: Command) -> Result<()> {
         let id = self.tabs.active;
         let mut focus_address = false;
+        if matches!(self.panel, Some(Panel::Palette))
+            && matches!(
+                command,
+                Command::TogglePin
+                    | Command::CloseActive
+                    | Command::Next
+                    | Command::Previous
+                    | Command::Focus
+            )
+        {
+            self.panel = None;
+        }
         match command {
             Command::Downloads => self.panel = Some(Panel::Downloads),
             Command::Decide { id, accept } => {
@@ -181,6 +209,10 @@ impl App {
                 self.panel = Some(Panel::Library(list, page));
             }
             Command::Dismiss => self.panel = None,
+            Command::Palette => {
+                self.panel =
+                    (!matches!(self.panel, Some(Panel::Palette))).then_some(Panel::Palette);
+            }
             Command::Groups => self.panel = Some(Panel::Groups),
             Command::Group { action } => self.tabs.apply_group(action),
             Command::TogglePin => self.tabs.toggle_pin(),
@@ -201,7 +233,7 @@ impl App {
                     }
                 }
             }
-            Command::Ready => {}
+            Command::Ready | Command::Find { .. } => {}
             Command::Focus => focus_address = true,
             Command::New => {
                 self.panel = None;
@@ -359,8 +391,17 @@ impl App {
         };
         let downloads = matches!(self.panel, Some(Panel::Downloads))
             .then(|| serde_json::json!(self.downloads.borrow().items()));
-        let state = serde_json::json!({ "groupsOpen":matches!(self.panel,Some(Panel::Groups)), "downloads":downloads, "library":library, "settings":matches!(self.panel,Some(Panel::Settings)), "startup":self.startup, "tabs": self.tabs, "prefs": self.prefs,
-            "home": !self.pages.contains_key(&self.tabs.active) });
+        let state = serde_json::json!({
+            "commandsOpen": matches!(self.panel,Some(Panel::Palette)),
+            "groupsOpen": matches!(self.panel,Some(Panel::Groups)),
+            "downloads": downloads,
+            "library": library,
+            "settings": matches!(self.panel,Some(Panel::Settings)),
+            "startup":self.startup,
+            "tabs":self.tabs,
+            "prefs":self.prefs,
+            "home":!self.pages.contains_key(&self.tabs.active)
+        });
         self.shell
             .evaluate_script(&format!("window.render?.({state})"))?;
         Ok(())

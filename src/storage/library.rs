@@ -20,7 +20,88 @@ pub struct Entry {
 
 pub const PAGE_SIZE: usize = 50;
 
+#[derive(Serialize)]
+pub struct Match {
+    list: Collection,
+    title: String,
+    url: String,
+}
+
+fn contains_terms(text: &str, terms: &[String]) -> bool {
+    let haystack = text.to_lowercase();
+    terms.iter().all(|term| {
+        let mut chars = haystack.chars();
+        term.chars().all(|c| chars.any(|x| x == c))
+    })
+}
+
+fn find(db: &rusqlite::Connection, query: &str) -> Result<Vec<Match>> {
+    let terms: Vec<_> = query.split_whitespace().map(str::to_lowercase).collect();
+    let mut found = Vec::new();
+    if terms.is_empty() {
+        return Ok(found);
+    }
+    for (list, sql) in [
+        (
+            Collection::Bookmarks,
+            "SELECT title,url FROM bookmarks ORDER BY id DESC",
+        ),
+        (
+            Collection::History,
+            "SELECT title,url FROM visits ORDER BY id DESC",
+        ),
+    ] {
+        let mut statement = db.prepare(sql)?;
+        let mut rows = statement.query([])?;
+        let mut seen = std::collections::HashSet::new();
+        while let Some(row) = rows.next()? {
+            let url: &str = row.get_ref(1)?.as_str().unwrap_or_default();
+            let title: &str = row.get_ref(0)?.as_str().unwrap_or_default();
+            if !seen.contains(url)
+                && url.len() <= 8192
+                && contains_terms(&format!("{title} {url}"), &terms)
+                && navigation::allowed(url)
+            {
+                seen.insert(url.to_owned());
+                found.push(Match {
+                    list,
+                    title: title.chars().take(256).collect(),
+                    url: url.into(),
+                });
+                if seen.len() >= 12 {
+                    break;
+                }
+            }
+        }
+    }
+    Ok(found)
+}
 impl Profile {
+    pub fn search_worker(
+        &self,
+        proxy: crate::events::Proxy,
+    ) -> std::io::Result<std::sync::mpsc::Sender<String>> {
+        let path = self.root.join("settings.sqlite3");
+        let (sender, receiver) = std::sync::mpsc::channel::<String>();
+        std::thread::Builder::new()
+            .name("library-search".into())
+            .spawn(move || {
+                while let Ok(mut query) = receiver.recv() {
+                    for latest in receiver.try_iter() {
+                        query = latest;
+                    }
+                    let results = rusqlite::Connection::open_with_flags(
+                        &path,
+                        rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY,
+                    )
+                    .and_then(|db| find(&db, &query));
+                    let payload = serde_json::json!({"query":query,"rows":results.ok()});
+                    crate::events::post(&proxy, crate::events::Event::Matches(payload));
+                }
+            })?;
+        Ok(sender)
+    }
+
     pub fn record(&self, list: Collection, url: &str, title: &str) -> Result<()> {
         if !navigation::allowed(url) {
             return Ok(());
@@ -75,6 +156,31 @@ impl Profile {
 mod tests {
     use super::*;
     use rusqlite::Connection;
+    #[test]
+    fn command_search_finds_older_entries_and_deduplicates_history() {
+        let p = Profile::init(Connection::open_in_memory().unwrap(), Default::default()).unwrap();
+        for list in [
+            Collection::Bookmarks,
+            Collection::History,
+            Collection::History,
+        ] {
+            p.record(list, "https://a.org/", "Азбука").unwrap();
+        }
+        for i in 0..70 {
+            p.record(
+                Collection::History,
+                &format!("https://example.org/{i}"),
+                "other",
+            )
+            .unwrap();
+        }
+        let rows = find(&p.db, "АЗК").unwrap();
+        assert_eq!(rows.len(), 2);
+        assert_eq!(rows[0].list, Collection::Bookmarks);
+        assert_eq!(find(&p.db, "example").unwrap().len(), 12);
+        assert!(find(&p.db, "  ").unwrap().is_empty());
+    }
+
     #[test]
     fn migrate_v1_and_manage_lists() {
         let db = Connection::open_in_memory().unwrap();
