@@ -86,6 +86,8 @@ pub enum Event {
     Command(Command),
     Changed(Id),
     PageFocus(Id),
+    /// The address changed without loading a new document.
+    InPage(Id),
     /// The site engine exited. Pages of this epoch are dead, later ones are not.
     EngineLost(u64),
     /// The panel stopped. `true` when its whole engine exited, not only the page.

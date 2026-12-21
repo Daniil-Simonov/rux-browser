@@ -107,6 +107,16 @@ impl Profile {
         if !navigation::allowed(url) {
             return Ok(());
         }
+        // Reloading or restoring the last page continues the same visit.
+        if list == Collection::History
+            && self.db.execute(
+                "UPDATE visits SET title=?2,created=unixepoch()
+                WHERE id=(SELECT max(id) FROM visits) AND url=?1",
+                params![url, title],
+            )? > 0
+        {
+            return Ok(());
+        }
         let sql = match list {
             Collection::History => {
                 "INSERT INTO visits(url,title,created) VALUES (?1,?2,unixepoch())"
@@ -117,6 +127,15 @@ impl Profile {
             }
         };
         self.db.execute(sql, params![url, title])?;
+        Ok(())
+    }
+
+    /// Corrects the title of the latest visit if it is still the same page.
+    pub fn retitle(&self, url: &str, title: &str) -> Result<()> {
+        self.db.execute(
+            "UPDATE visits SET title=?2 WHERE id=(SELECT max(id) FROM visits) AND url=?1",
+            params![url, title],
+        )?;
         Ok(())
     }
 
@@ -205,6 +224,24 @@ mod tests {
     }
 
     #[test]
+    fn history_joins_reloads_but_keeps_returns() {
+        let p = Profile::init(Connection::open_in_memory().unwrap(), Default::default()).unwrap();
+        for (url, title) in [("a", ""), ("a", "A"), ("b", "B"), ("a", "A")] {
+            p.record(Collection::History, &format!("https://{url}.org/"), title)
+                .unwrap();
+        }
+        p.retitle("https://b.org/", "wrong").unwrap();
+        p.retitle("https://a.org/", "late").unwrap();
+        let titles: Vec<_> = p
+            .entries(Collection::History, 0)
+            .unwrap()
+            .into_iter()
+            .map(|e| e.title)
+            .collect();
+        assert_eq!(titles, ["late", "B", "A"]);
+    }
+
+    #[test]
     fn missing_timestamp_keeps_the_rest_of_history_readable() {
         let db = Connection::open_in_memory().unwrap();
         db.execute_batch(
@@ -250,7 +287,7 @@ mod tests {
             p.record(list, "https://example.org/", "first").unwrap();
             p.record(list, "https://example.org/", "second").unwrap();
             let rows = p.entries(list, 0).unwrap();
-            assert_eq!(rows.len(), if list == Collection::History { 2 } else { 1 });
+            assert_eq!(rows.len(), 1);
             assert_eq!(rows[0].title, "second");
             p.remove(list, rows[0].id).unwrap();
             assert_eq!(p.entries(list, 0).unwrap().len(), rows.len() - 1);

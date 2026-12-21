@@ -180,6 +180,50 @@ test('base browser', { concurrency: 3 }, async t => {
       await rux.shell.click('#back');
       await rux.wait(t => t.title === 'QA missing' && !t.error, 'back');
     }),
+
+    scenario('history and bookmarks', async (rux, web) => {
+      const visits = () => rux.sql('SELECT url,title FROM visits ORDER BY id').map(v => [v.url.replace(web.url, ''), v.title]);
+      await rux.open(web.url + '/one', 'QA one');
+      const page = await rux.page(web.url + '/one');
+      await until(() => visits().length === 1, 'first visit');
+      for (let i = 0; i < 2; i++) { await rux.shell.click('#reload'); await sleep(500); }
+      await page.eval(`history.pushState({},'','/spa');document.title='SPA'`, true);
+      await rux.wait(t => t.url.endsWith('/spa') && t.title === 'SPA', 'in-page address');
+      await page.eval(`location.hash='part'`, true);
+      await rux.wait(t => t.url.endsWith('#part'), 'anchor');
+      await rux.open(web.url + '/two', 'QA two');
+      const expected = [['/one', 'QA one'], ['/spa', 'SPA'], ['/two', 'QA two']];
+      await until(() => visits().length >= 3, 'visits');
+      assert.deepEqual(visits(), expected);
+
+      await rux.shell.click('#bookmark');
+      const rows = async count => until(async () => (await rux.state()).library?.rows.length === count, count + ' rows');
+      await rows(1);
+      const openBookmarks = async () => {
+        await rux.shell.click('#library');
+        await until(() => rux.shell.eval('!desk.hidden'), 'library');
+        await rux.shell.click('#bookmarks');
+      };
+      await rux.restart();
+      await rux.wait(t => t.title === 'QA two', 'restored');
+      await sleep(300);
+      assert.deepEqual(visits(), expected, 'restoring a tab is not a visit');
+      await rux.shell.click('#library');
+      await rows(3);
+      await rux.shell.click('#rows .entry button:last-child');
+      await rows(2);
+      await rux.shell.click('#bookmarks');
+      await rows(1);
+      await rux.send('new');
+      await openBookmarks();
+      await rows(1);
+      await rux.shell.click('#rows .openEntry');
+      await rux.wait((t, s) => t.title === 'QA two' && !s.home && s.tabs.items.length === 2, 'bookmark opened');
+      await openBookmarks();
+      await rows(1);
+      await rux.shell.click('#rows .entry button:last-child');
+      await rows(0);
+    }),
     // Next scenario
   ]);
 });

@@ -98,7 +98,14 @@ pub fn page(
                 &mut token,
             )?;
         core.add_SourceChanged(
-            &SourceChangedEventHandler::create(Box::new(move |_, _| {
+            &SourceChangedEventHandler::create(Box::new(move |_, args| {
+                if let Some(args) = args {
+                    let mut document = BOOL::default();
+                    args.IsNewDocument(&mut document)?;
+                    if !document.as_bool() {
+                        post(&source, Event::InPage(id));
+                    }
+                }
                 post(&source, Event::Changed(id));
                 Ok(())
             })),

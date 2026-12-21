@@ -65,6 +65,7 @@ pub fn run() -> Result<()> {
         proxy,
         epoch: 0,
         engine_failure: None,
+        untitled: None,
         shell_failures: Vec::new(),
     };
     app.layout()?;
@@ -129,6 +130,8 @@ struct App {
     proxy: Proxy,
     epoch: u64,
     engine_failure: Option<Instant>,
+    /// A visit inside a loaded page that still waits for its title.
+    untitled: Option<(Id, String)>,
     shell_failures: Vec<Instant>,
 }
 
@@ -188,10 +191,31 @@ impl App {
                     (tab.back, tab.forward) = engine::history(view)?;
                 }
             }
+            Event::InPage(id) => {
+                if let (Some(tab), Some(view)) = (self.spaces.get_mut(id), self.pages.get(&id)) {
+                    let url = view.url()?;
+                    // An anchor inside the same page is not a separate visit.
+                    let page = |address: &str| address.split('#').next().map(str::to_owned);
+                    if page(&url) != page(&tab.url) {
+                        self.profile.record(Collection::History, &url, &tab.title)?;
+                        self.untitled = Some((id, url));
+                    }
+                }
+                return Ok(());
+            }
             Event::Visited(url, title) => self.profile.record(Collection::History, &url, &title)?,
             Event::Title(id, title) => {
                 if let Some(tab) = self.spaces.get_mut(id) {
                     tab.title = title;
+                    // Sites change the title shortly after the address. Store the first one only:
+                    // some pages animate their title.
+                    if self
+                        .untitled
+                        .take_if(|(tab, _)| *tab == id)
+                        .is_some_and(|(_, url)| url == tab.url)
+                    {
+                        self.profile.retitle(&tab.url, &tab.title)?;
+                    }
                 }
             }
             Event::Status(id, error) => {
