@@ -277,6 +277,12 @@ impl App {
                     )?;
                 }
             }
+            Command::Reveal { id } => {
+                if matches!(self.panel, Some(Panel::Downloads)) {
+                    self.downloads.borrow().reveal(id)?;
+                }
+                return Ok(());
+            }
             Command::Settings => self.panel = Some(Panel::Settings),
             Command::SetSearch { engine } => {
                 let next = Startup {

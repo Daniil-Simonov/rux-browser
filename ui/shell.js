@@ -27,12 +27,12 @@ byId('searchEngine').onchange=e=>send('setSearch',{engine:e.target.value});
 Object.assign(strings.ru,{
  downloads:'Загрузки',download:'Загрузка недоступна. Проверьте адрес файла и количество активных загрузок.',
  pending:'Сохранить файл в RuxData\\Downloads?',running:'Загрузка',failed:'Не удалось сохранить файл',
- completed:'Готово',cancelled:'Отменено',save:'Сохранить',cancel:'Отменить',noFiles:'В этом сеансе загрузок пока нет',code:'Код WebView2'
+ completed:'Готово',reveal:'Показать в папке',cancelled:'Отменено',save:'Сохранить',cancel:'Отменить',noFiles:'В этом сеансе загрузок пока нет',code:'Код WebView2'
 });
 Object.assign(strings.en,{
  downloads:'Downloads',download:'Download unavailable. Check the address and the number of active downloads.',
  pending:'Save this file in RuxData\\Downloads?',running:'Downloading',failed:'Could not save file',
- completed:'Completed',cancelled:'Cancelled',save:'Save',cancel:'Cancel',noFiles:'No downloads this session',code:'WebView2 code'
+ completed:'Completed',reveal:'Show in folder',cancelled:'Cancelled',save:'Save',cancel:'Cancel',noFiles:'No downloads this session',code:'WebView2 code'
 });
 byId('downloads').onclick=()=>send('downloads');
 
@@ -88,7 +88,10 @@ function drawTransfers(items,l) {
      label(meter,item.name);
      if(item.total>0) {meter.max=item.total;meter.value=item.bytes;}
    }
-   if(item.state==='completed') append('p',item.destination);
+   if(item.state==='completed') {
+     append('p',item.destination);
+     append('button',l.reveal).onclick=()=>send('reveal',{id:item.id});
+   }
    if(item.state==='pending') {
      const save=append('button',l.save);
      save.className='save';

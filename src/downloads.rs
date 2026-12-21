@@ -8,6 +8,7 @@ use serde::Serialize;
 use std::{
     cell::{Cell, RefCell},
     fs,
+    os::windows::process::CommandExt,
     path::{Path, PathBuf},
     rc::Rc,
 };
@@ -286,6 +287,28 @@ impl Manager {
                 let _ = i.cancel();
             }
         }
+    }
+
+    /// Selects a finished file in Explorer. The file itself is never opened.
+    pub fn reveal(&self, id: u64) -> Result<()> {
+        let Some(item) = self
+            .items
+            .iter()
+            .find(|i| i.id == id && i.state == State::Completed)
+        else {
+            return Ok(());
+        };
+        let path = Path::new(&item.destination);
+        if !path.is_file() {
+            return Err("file is gone".into());
+        }
+        let explorer = PathBuf::from(std::env::var_os("SystemRoot").ok_or("missing SystemRoot")?)
+            .join("explorer.exe");
+        // Explorer parses its own command line. `filename` rejects quotes in names.
+        std::process::Command::new(explorer)
+            .raw_arg(format!("/select,\"{}\"", path.display()))
+            .spawn()?;
+        Ok(())
     }
 
     pub fn items(&self) -> &[Item] {

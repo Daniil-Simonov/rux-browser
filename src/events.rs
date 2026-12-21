@@ -15,6 +15,9 @@ pub enum Command {
         id: u64,
         accept: bool,
     },
+    Reveal {
+        id: u64,
+    },
     SetSearch {
         engine: crate::navigation::Search,
     },
