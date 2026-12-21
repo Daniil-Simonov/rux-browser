@@ -65,6 +65,10 @@ pub enum Command {
     Select {
         id: Id,
     },
+    /// Navigate in a new tab. The tab appears only for a valid address.
+    OpenNew {
+        value: String,
+    },
     Navigate {
         value: String,
     },

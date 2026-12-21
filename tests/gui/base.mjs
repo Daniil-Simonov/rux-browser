@@ -25,8 +25,7 @@ test('base browser', { concurrency: 3 }, async t => {
       await rux.wait(t => t.url === web.url + '/one' && t.forward, 'back');
       await rux.shell.click('#forward');
       await rux.wait(t => t.url === web.url + '/two' && !t.forward, 'forward');
-      await rux.send('new');
-      await rux.open(web.url + '/three', 'QA three');
+      await rux.openNew(web.url + '/three', 'QA three');
       await rux.send('select', { id: 1 });
       const expected = [web.url + '/two', web.url + '/three'];
       await rux.restart();
@@ -55,8 +54,7 @@ test('base browser', { concurrency: 3 }, async t => {
 
     scenario('a crashed page, engine and panel recover without a restart', async (rux, web) => {
       await rux.open(web.url + '/one', 'QA one');
-      await rux.send('new');
-      await rux.open(web.url + '/two', 'QA two');
+      await rux.openNew(web.url + '/two', 'QA two');
       (await rux.page(web.url + '/two')).call('Page.crash').catch(() => {});
       await rux.wait(t => t.error === 'crashed', 'crash notice');
       await rux.shell.click('#reload');
@@ -91,8 +89,7 @@ test('base browser', { concurrency: 3 }, async t => {
         .filter(f => f.isFile()).map(f => readFileSync(join(f.parentPath, f.name)));
       const item = async () => (await rux.state()).downloads?.[0];
       await rux.open(web.url + '/one', 'QA one');
-      await rux.send('new');
-      await rux.open(web.url + '/two', 'QA two');
+      await rux.openNew(web.url + '/two', 'QA two');
       await (await rux.page(web.url + '/two')).click('#slow');
       await until(async () => (await item())?.state === 'pending', 'question');
       assert.equal((await rux.state()).tabs.items.length, 2);
@@ -125,7 +122,7 @@ test('base browser', { concurrency: 3 }, async t => {
     }),
 
     scenario('unsaved edits survive a language change', async (rux, web) => {
-      for (const n of ['one', 'two', 'three']) { await rux.open(web.url + '/' + n, 'QA ' + n); if (n !== 'three') await rux.send('new'); }
+      for (const n of ['one', 'two', 'three']) await rux[n === 'one' ? 'open' : 'openNew'](web.url + '/' + n, 'QA ' + n);
       const js = code => rux.shell.eval(code);
       const language = async () => { const old = (await rux.state()).prefs.language; await rux.shell.click('#language');
         await until(async () => (await rux.state()).prefs.language !== old, 'language'); };
@@ -228,7 +225,7 @@ test('base browser', { concurrency: 3 }, async t => {
       await rows(3);
       await rux.shell.click('#bookmarks');
       await rows(1);
-      await rux.send('new');
+      await rux.openNew(web.url + '/one', 'QA one');
       await openBookmarks();
       await rows(1);
       await rux.shell.click('#rows .openEntry');
@@ -257,49 +254,48 @@ test('base browser', { concurrency: 3 }, async t => {
       await rux.wait(t => t.url === web.url + '/one', 'back to the first tab');
     }),
 
-    scenario('plus asks for an address before it adds a tab', async (rux, web) => {
-      const count = async () => (await rux.state()).tabs.items.length;
+    scenario('plus opens a search line and Enter adds the tab', async (rux, web) => {
       const js = code => rux.shell.eval(code);
-      const plus = async () => { await rux.shell.click('#new'); await until(async () => (await rux.state()).draft, 'start page');
-        assert.deepEqual(await js(`[home.hidden,document.activeElement.id,address.value,document.querySelectorAll('.tab.active').length]`), [false, 'address', '', 0]); };
-      const submit = (form, field, text) => js(`${field}.value=${JSON.stringify(text)};${field}.dispatchEvent(new Event('input'));${form}.requestSubmit()`);
-      const closed = () => until(async () => { const s = await rux.state(); return !s.draft && !s.home; }, 'page is back');
+      const count = async () => (await rux.state()).tabs.items.length;
+      const open = () => js('!newTab.hidden');
+      const height = async () => (await rux.page(web.url + '/one')).eval('innerHeight');
+      const key = (name, code) => rux.shell.call('Input.dispatchKeyEvent', { type: 'keyDown', key: name, code: name, windowsVirtualKeyCode: code, ...(name === 'Enter' ? { text: '\r' } : {}) });
+      const plus = async () => { await rux.shell.click('#new'); await until(open, 'line'); };
+      const closed = () => until(async () => !(await open()) && !(await rux.state()).draft, 'line closed');
       await rux.open(web.url + '/one', 'QA one');
+      const full = await height();
 
       await plus();
-      assert.equal(await count(), 1, 'no tab yet');
-      await rux.shell.call('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Escape', code: 'Escape', windowsVirtualKeyCode: 27 });
+      assert.deepEqual(await js('[home.hidden,document.activeElement.id]'), [true, 'newQuery'], 'no start page, the line is ready for typing');
+      assert.equal(await count(), 1);
+      await until(async () => await height() < full, 'the site stays on screen below the line');
+      assert.equal(await js('document.querySelector("header").getBoundingClientRect().height'), await js('innerHeight'), 'the line is fully visible');
+      await key('Enter', 13);
+      await rux.shell.call('Input.insertText', { text: 'недописанный запрос' });
+      await key('Escape', 27);
       await closed();
+      await until(async () => await height() === full, 'full height again');
       await plus();
+      assert.equal(await js('newQuery.value'), 'недописанный запрос', 'unsent text is kept');
       await rux.shell.click('.tab button');
       await closed();
       await plus();
       await rux.send('closeActive');
       await closed();
-      assert.equal(await count(), 1, 'closing the start page keeps the tab');
+      assert.equal(await count(), 1);
 
-      // Page commands must not reach the hidden page.
       await plus();
-      const loads = web.hits.get('/one');
-      await rux.send('reload');
-      await rux.send('bookmark');
-      await submit('bar', 'address', 'name:secret@example.com');
-      await until(async () => (await rux.state()).draft?.invalid, 'rejected');
-      assert.deepEqual([await count(), await js('address.value'), web.hits.get('/one')], [1, 'name:secret@example.com', loads]);
-      assert.equal(rux.sql('SELECT count(*) n FROM bookmarks')[0].n, 0);
-
-      // A panel above the start page returns to it.
-      await rux.shell.click('#library');
-      await until(() => js('!desk.hidden'), 'library');
-      await rux.shell.click('#dismiss');
-      await until(() => js('!home.hidden'), 'start page again');
-
-      await submit('searchbar', 'query', web.url + '/two');
-      await rux.wait((t, s) => t.title === 'QA two' && !s.draft && !s.home && s.tabs.items.length === 2, 'tab after the address');
+      await rux.shell.call('Input.insertText', { text: 'name:secret@example.com' });
+      await key('Enter', 13);
+      await until(() => js('newError.textContent!==""'), 'rejected');
+      assert.deepEqual([await count(), await js('newQuery.value')], [1, 'name:secret@example.com']);
+      await js('focusNew()');
+      await rux.shell.call('Input.insertText', { text: web.url + '/two' });
+      await key('Enter', 13);
+      await rux.wait((t, s) => t.title === 'QA two' && !s.draft && s.tabs.items.length === 2, 'tab after Enter');
       assert.deepEqual(await urls(rux), [web.url + '/one', web.url + '/two']);
-
-      // Nothing about an unsent tab is stored.
       await plus();
+      assert.equal(await js('newQuery.value'), '', 'sent text is gone');
       await rux.restart();
       await rux.wait(t => t.title === 'QA two', 'restored');
       assert.equal(await count(), 2);

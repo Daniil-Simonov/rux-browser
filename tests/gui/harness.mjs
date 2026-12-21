@@ -102,6 +102,10 @@ export class Rux {
     await this.send('navigate', { value: url });
     return this.wait(t => t.url === url && (!title || t.title === title), 'open ' + url);
   }
+  async openNew(url, title) {
+    await this.send('openNew', { value: url });
+    return this.wait(t => t.url === url && t.title === title, 'new tab ' + url);
+  }
   async page(url) {
     const target = await until(async () => (await this.targets('Web')).find(t => t.type === 'page' && t.url === url), 'page ' + url);
     return Session.open(target.webSocketDebuggerUrl);

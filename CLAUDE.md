@@ -29,6 +29,7 @@
 | Создание страницы WebView2, события, сочетания клавиш, назад/вперёд | `src/engine.rs` (`page`, `history`, `shortcuts`) |
 | Адресная строка: адрес или поиск, допустимые схемы | `src/navigation.rs` (`resolve`, `allowed`), `ui/shell.js` |
 | Вкладки: порядок, выбор, закрытие, закрепление | `src/tabs.rs`, `ui/tabs.js`, `ui/tabs.css` |
+| Строка новой вкладки по «+» | `src/app.rs` (`Draft`, `OpenNew`), `ui/shell.js` (`drawNewTab`), высота в `header_height` и `#newTab` |
 | Группы вкладок | `src/tabs/groups.rs`, `ui/tabs.js` |
 | Рабочие пространства, формат снимка сеанса | `src/tabs/spaces.rs`, `ui/spaces.js` |
 | Rux Split | `src/tabs/split.rs`, `ui/split.js` |

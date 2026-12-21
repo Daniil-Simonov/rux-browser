@@ -129,7 +129,7 @@ struct App {
     retired: HashMap<Id, WebView>,
     downloads: Downloads,
     panel: Option<Panel>,
-    /// The start page is open for a tab that does not exist until an address is sent.
+    /// The search line of a tab that does not exist until an address is sent.
     draft: Option<Draft>,
     startup: Startup,
     saved: Snapshot,
@@ -161,10 +161,7 @@ impl App {
                 return Ok(());
             }
             Event::Command(Command::Dashboard { save }) => {
-                if self.panel.is_none()
-                    && (self.draft.is_some()
-                        || !self.pages.contains_key(&self.spaces.tabs().active))
-                {
+                if self.panel.is_none() && !self.pages.contains_key(&self.spaces.tabs().active) {
                     let result = self.profile.dashboard_view(save)?;
                     self.shell
                         .evaluate_script(&format!("window.updateDashboard?.({result})"))?;
@@ -189,7 +186,13 @@ impl App {
             Event::EngineLost(_) => return Ok(()),
             Event::ShellLost(engine) => self.shell_lost(engine)?,
             Event::PageFocus(id) => {
-                let covered = self.covered();
+                // Clicking the page gives up the new tab.
+                let dropped = self.panel.is_none() && self.draft.take().is_some();
+                if dropped {
+                    self.layout()?;
+                    self.render()?;
+                }
+                let covered = self.panel.is_some();
                 let tabs = self.spaces.tabs_mut();
                 if covered
                     || tabs.active == id
@@ -292,12 +295,6 @@ impl App {
         }
         if self.draft.is_some() {
             match command {
-                // These act on a page, and the page is hidden behind the start page.
-                Command::Back
-                | Command::Forward
-                | Command::Reload
-                | Command::Bookmark
-                | Command::TogglePin => return Ok(()),
                 Command::CloseActive => {
                     self.panel = None;
                     self.draft = None;
@@ -308,6 +305,7 @@ impl App {
                 | Command::Previous
                 | Command::CycleSpace { .. }
                 | Command::Workspace { .. }
+                | Command::Navigate { .. }
                 | Command::SetSplit { .. } => self.draft = None,
                 _ => {}
             }
@@ -352,7 +350,7 @@ impl App {
             Command::Library { list, page } => {
                 self.panel = Some(Panel::Library(list, page));
             }
-            // A panel opened above the start page returns to it.
+            // A panel closes first, then the search line.
             Command::Dismiss => {
                 if self.panel.take().is_none() {
                     self.draft = None;
@@ -450,22 +448,22 @@ impl App {
             }
             Command::Next => self.spaces.tabs_mut().cycle(1),
             Command::Previous => self.spaces.tabs_mut().cycle(-1),
+            Command::OpenNew { value } => {
+                if navigation::resolve(&value, self.startup.search).is_err() {
+                    self.draft = Some(Draft { invalid: true });
+                    return Ok(());
+                }
+                self.draft = None;
+                self.spaces.tabs_mut().add();
+                return self.command(Command::Navigate { value });
+            }
             Command::Navigate { value } => {
                 self.panel = None;
                 let Ok(url) = navigation::resolve(&value, self.startup.search) else {
-                    if let Some(draft) = &mut self.draft {
-                        draft.invalid = true;
-                        return self.layout();
-                    }
                     if let Some(tab) = self.spaces.get_mut(id) {
                         tab.error = Some("invalid");
                     }
                     return self.layout();
-                };
-                let id = if self.draft.take().is_some() {
-                    self.spaces.tabs_mut().add()
-                } else {
-                    id
                 };
                 if !self.pages.contains_key(&id) {
                     let (_, content) = self.bounds();
@@ -533,17 +531,21 @@ impl App {
                 return Ok(());
             }
         }
-        if !self.covered() {
+        if self.panel.is_none() {
             self.open_visible()?;
         }
         self.layout()?;
         if focus_address {
             self.shell.focus()?;
-            self.shell.evaluate_script("window.focusAddress()")?;
+            self.shell.evaluate_script(if self.draft.is_some() {
+                "window.focusNew()"
+            } else {
+                "window.focusAddress()"
+            })?;
         } else if let Some(page) = self
             .pages
             .get(&self.spaces.tabs().active)
-            .filter(|_| !self.covered())
+            .filter(|_| self.panel.is_none())
         {
             page.focus()?;
         } else {
@@ -625,7 +627,7 @@ impl App {
             if let Some(tab) = self.spaces.get_mut(self.spaces.tabs().active) {
                 tab.error = Some("crashed");
             }
-        } else if !self.covered() {
+        } else if self.panel.is_none() {
             self.open_visible()?;
         }
         self.layout()
@@ -650,11 +652,6 @@ impl App {
         self.layout()
     }
 
-    /// The panel takes the whole window and pages are hidden.
-    fn covered(&self) -> bool {
-        self.panel.is_some() || self.draft.is_some()
-    }
-
     fn bounds(&self) -> (Rect, Rect) {
         let size = self.window.inner_size();
         let error = self
@@ -667,8 +664,8 @@ impl App {
         view_bounds(
             size,
             self.window.scale_factor(),
-            error,
-            self.pages.contains_key(&self.spaces.tabs().active) && !self.covered(),
+            header_height(error, self.draft.is_some()),
+            self.pages.contains_key(&self.spaces.tabs().active) && self.panel.is_none(),
         )
     }
 
@@ -688,7 +685,7 @@ impl App {
             let Some(index) = visible
                 .iter()
                 .position(|v| *v == id)
-                .filter(|_| !self.covered())
+                .filter(|_| self.panel.is_none())
             else {
                 page.set_visible(false)?;
                 continue;
@@ -738,7 +735,7 @@ impl App {
             "tabs":self.spaces.tabs(),
             "prefs":self.prefs,
             "draft":self.draft,
-            "home":self.draft.is_some() || !self.pages.contains_key(&self.spaces.tabs().active)
+            "home":!self.pages.contains_key(&self.spaces.tabs().active)
         });
         self.shell
             .evaluate_script(&format!("window.render?.({state})"))?;
@@ -746,13 +743,18 @@ impl App {
     }
 }
 
+/// Heights match `#status` and `#newTab` in shell.css.
+fn header_height(error: bool, draft: bool) -> f64 {
+    90. + if error { 32. } else { 0. } + if draft { 56. } else { 0. }
+}
+
 fn view_bounds(
     size: PhysicalSize<u32>,
     scale: f64,
-    error: bool,
+    header: f64,
     show_content: bool,
 ) -> (Rect, Rect) {
-    let header = ((if error { 122. } else { 90. }) * scale).round() as u32;
+    let header = (header * scale).round() as u32;
     let split = header.min(size.height);
     let rect = |top: u32, height| Rect {
         position: PhysicalPosition::new(0, top as i32).into(),
@@ -785,15 +787,18 @@ mod tests {
         ] {
             for (error, offset) in [(false, normal), (true, warning)] {
                 let size = PhysicalSize::new(1200, 900);
-                let (shell, web) = view_bounds(size, scale, error, true);
+                let (shell, web) = view_bounds(size, scale, header_height(error, false), true);
                 assert_eq!(shell.size.to_physical::<u32>(scale).height, offset);
                 assert_eq!(web.position.to_physical::<i32>(scale).y, offset as i32);
                 assert_eq!(web.size.to_physical::<u32>(scale).height, 900 - offset);
-                let (panel, _) = view_bounds(size, scale, error, false);
+                let (panel, _) = view_bounds(size, scale, header_height(error, false), false);
                 assert_eq!(panel.size.to_physical::<u32>(scale), size);
             }
         }
-        let (shell, web) = view_bounds(PhysicalSize::new(0, 0), 2., true, true);
+        assert_eq!(header_height(false, true), 146.);
+        assert_eq!(header_height(true, true), 178.);
+        let (shell, web) =
+            view_bounds(PhysicalSize::new(0, 0), 2., header_height(true, true), true);
         for view in [shell, web] {
             assert_eq!(view.size.to_physical::<u32>(2.), PhysicalSize::new(1, 1));
         }
