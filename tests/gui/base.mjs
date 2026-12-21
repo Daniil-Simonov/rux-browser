@@ -240,6 +240,54 @@ test('base browser', { concurrency: 3 }, async t => {
       await rux.send('closeActive');
       await rux.wait(t => t.url === web.url + '/one', 'back to the first tab');
     }),
+
+    scenario('plus asks for an address before it adds a tab', async (rux, web) => {
+      const count = async () => (await rux.state()).tabs.items.length;
+      const js = code => rux.shell.eval(code);
+      const plus = async () => { await rux.shell.click('#new'); await until(async () => (await rux.state()).draft, 'start page');
+        assert.deepEqual(await js(`[home.hidden,document.activeElement.id,address.value,document.querySelectorAll('.tab.active').length]`), [false, 'address', '', 0]); };
+      const submit = (form, field, text) => js(`${field}.value=${JSON.stringify(text)};${field}.dispatchEvent(new Event('input'));${form}.requestSubmit()`);
+      const closed = () => until(async () => { const s = await rux.state(); return !s.draft && !s.home; }, 'page is back');
+      await rux.open(web.url + '/one', 'QA one');
+
+      await plus();
+      assert.equal(await count(), 1, 'no tab yet');
+      await rux.shell.call('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Escape', code: 'Escape', windowsVirtualKeyCode: 27 });
+      await closed();
+      await plus();
+      await rux.shell.click('.tab button');
+      await closed();
+      await plus();
+      await rux.send('closeActive');
+      await closed();
+      assert.equal(await count(), 1, 'closing the start page keeps the tab');
+
+      // Page commands must not reach the hidden page.
+      await plus();
+      const loads = web.hits.get('/one');
+      await rux.send('reload');
+      await rux.send('bookmark');
+      await submit('bar', 'address', 'name:secret@example.com');
+      await until(async () => (await rux.state()).draft?.invalid, 'rejected');
+      assert.deepEqual([await count(), await js('address.value'), web.hits.get('/one')], [1, 'name:secret@example.com', loads]);
+      assert.equal(rux.sql('SELECT count(*) n FROM bookmarks')[0].n, 0);
+
+      // A panel above the start page returns to it.
+      await rux.shell.click('#library');
+      await until(() => js('!desk.hidden'), 'library');
+      await rux.shell.click('#dismiss');
+      await until(() => js('!home.hidden'), 'start page again');
+
+      await submit('searchbar', 'query', web.url + '/two');
+      await rux.wait((t, s) => t.title === 'QA two' && !s.draft && !s.home && s.tabs.items.length === 2, 'tab after the address');
+      assert.deepEqual(await urls(rux), [web.url + '/one', web.url + '/two']);
+
+      // Nothing about an unsent tab is stored.
+      await plus();
+      await rux.restart();
+      await rux.wait(t => t.title === 'QA two', 'restored');
+      assert.equal(await count(), 2);
+    }),
     // Next scenario
   ]);
 });

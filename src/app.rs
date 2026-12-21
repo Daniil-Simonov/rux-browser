@@ -62,6 +62,7 @@ pub fn run() -> Result<()> {
         prefs,
         downloads: Downloads::default(),
         panel: None,
+        draft: None,
         startup,
         saved: spaces.session(),
         spaces,
@@ -115,6 +116,12 @@ enum Panel {
     Downloads,
 }
 
+#[derive(Clone, Copy, Default, serde::Serialize)]
+struct Draft {
+    /// The last address was rejected.
+    invalid: bool,
+}
+
 struct App {
     shell: WebView,
     pages: HashMap<Id, WebView>,
@@ -122,6 +129,8 @@ struct App {
     retired: HashMap<Id, WebView>,
     downloads: Downloads,
     panel: Option<Panel>,
+    /// The start page is open for a tab that does not exist until an address is sent.
+    draft: Option<Draft>,
     startup: Startup,
     saved: Snapshot,
     context: WebContext,
@@ -152,7 +161,10 @@ impl App {
                 return Ok(());
             }
             Event::Command(Command::Dashboard { save }) => {
-                if self.panel.is_none() && !self.pages.contains_key(&self.spaces.tabs().active) {
+                if self.panel.is_none()
+                    && (self.draft.is_some()
+                        || !self.pages.contains_key(&self.spaces.tabs().active))
+                {
                     let result = self.profile.dashboard_view(save)?;
                     self.shell
                         .evaluate_script(&format!("window.updateDashboard?.({result})"))?;
@@ -177,8 +189,9 @@ impl App {
             Event::EngineLost(_) => return Ok(()),
             Event::ShellLost(engine) => self.shell_lost(engine)?,
             Event::PageFocus(id) => {
+                let covered = self.covered();
                 let tabs = self.spaces.tabs_mut();
-                if self.panel.is_some()
+                if covered
                     || tabs.active == id
                     || !tabs.split.as_ref().is_some_and(|s| s.ids.contains(&id))
                 {
@@ -277,6 +290,28 @@ impl App {
         {
             self.panel = None;
         }
+        if self.draft.is_some() {
+            match command {
+                // These act on a page, and the page is hidden behind the start page.
+                Command::Back
+                | Command::Forward
+                | Command::Reload
+                | Command::Bookmark
+                | Command::TogglePin => return Ok(()),
+                Command::CloseActive => {
+                    self.panel = None;
+                    self.draft = None;
+                    return self.command(Command::Dismiss);
+                }
+                Command::Select { .. }
+                | Command::Next
+                | Command::Previous
+                | Command::CycleSpace { .. }
+                | Command::Workspace { .. }
+                | Command::SetSplit { .. } => self.draft = None,
+                _ => {}
+            }
+        }
         match command {
             Command::Downloads => self.panel = Some(Panel::Downloads),
             Command::Decide { id, accept } => {
@@ -317,7 +352,12 @@ impl App {
             Command::Library { list, page } => {
                 self.panel = Some(Panel::Library(list, page));
             }
-            Command::Dismiss => self.panel = None,
+            // A panel opened above the start page returns to it.
+            Command::Dismiss => {
+                if self.panel.take().is_none() {
+                    self.draft = None;
+                }
+            }
             Command::Palette => {
                 self.panel =
                     (!matches!(self.panel, Some(Panel::Palette))).then_some(Panel::Palette);
@@ -368,8 +408,13 @@ impl App {
             Command::Focus => focus_address = true,
             Command::New => {
                 self.panel = None;
-                self.spaces.tabs_mut().add();
                 focus_address = true;
+                // An empty tab already shows the start page.
+                self.draft = self
+                    .spaces
+                    .get_mut(id)
+                    .is_some_and(|tab| !tab.url.is_empty())
+                    .then(Draft::default);
             }
             Command::CloseActive => return self.command(Command::Close { id }),
             Command::Close { id } => {
@@ -381,6 +426,15 @@ impl App {
                     self.retired.insert(id, page);
                 }
                 self.spaces.tabs_mut().close(id);
+                // Closing the last tab leaves an empty one, which is a start page itself.
+                let active = self.spaces.tabs().active;
+                if self
+                    .spaces
+                    .get_mut(active)
+                    .is_some_and(|tab| tab.url.is_empty())
+                {
+                    self.draft = None;
+                }
             }
             Command::Select { id } => {
                 self.panel = None;
@@ -391,10 +445,19 @@ impl App {
             Command::Navigate { value } => {
                 self.panel = None;
                 let Ok(url) = navigation::resolve(&value, self.startup.search) else {
+                    if let Some(draft) = &mut self.draft {
+                        draft.invalid = true;
+                        return self.layout();
+                    }
                     if let Some(tab) = self.spaces.get_mut(id) {
                         tab.error = Some("invalid");
                     }
                     return self.layout();
+                };
+                let id = if self.draft.take().is_some() {
+                    self.spaces.tabs_mut().add()
+                } else {
+                    id
                 };
                 if !self.pages.contains_key(&id) {
                     let (_, content) = self.bounds();
@@ -462,7 +525,7 @@ impl App {
                 return Ok(());
             }
         }
-        if self.panel.is_none() {
+        if !self.covered() {
             self.open_visible()?;
         }
         self.layout()?;
@@ -472,7 +535,7 @@ impl App {
         } else if let Some(page) = self
             .pages
             .get(&self.spaces.tabs().active)
-            .filter(|_| self.panel.is_none())
+            .filter(|_| !self.covered())
         {
             page.focus()?;
         } else {
@@ -554,7 +617,7 @@ impl App {
             if let Some(tab) = self.spaces.get_mut(self.spaces.tabs().active) {
                 tab.error = Some("crashed");
             }
-        } else if self.panel.is_none() {
+        } else if !self.covered() {
             self.open_visible()?;
         }
         self.layout()
@@ -579,6 +642,11 @@ impl App {
         self.layout()
     }
 
+    /// The panel takes the whole window and pages are hidden.
+    fn covered(&self) -> bool {
+        self.panel.is_some() || self.draft.is_some()
+    }
+
     fn bounds(&self) -> (Rect, Rect) {
         let size = self.window.inner_size();
         let error = self
@@ -592,7 +660,7 @@ impl App {
             size,
             self.window.scale_factor(),
             error,
-            self.pages.contains_key(&self.spaces.tabs().active) && self.panel.is_none(),
+            self.pages.contains_key(&self.spaces.tabs().active) && !self.covered(),
         )
     }
 
@@ -612,7 +680,7 @@ impl App {
             let Some(index) = visible
                 .iter()
                 .position(|v| *v == id)
-                .filter(|_| self.panel.is_none())
+                .filter(|_| !self.covered())
             else {
                 page.set_visible(false)?;
                 continue;
@@ -661,7 +729,8 @@ impl App {
             "startup":self.startup,
             "tabs":self.spaces.tabs(),
             "prefs":self.prefs,
-            "home":!self.pages.contains_key(&self.spaces.tabs().active)
+            "draft":self.draft,
+            "home":self.draft.is_some() || !self.pages.contains_key(&self.spaces.tabs().active)
         });
         self.shell
             .evaluate_script(&format!("window.render?.({state})"))?;

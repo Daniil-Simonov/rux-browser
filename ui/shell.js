@@ -157,7 +157,9 @@ function drawLibrary(data,l,settings,startup,downloads) {
 Object.assign(strings.ru,{pin:'Закрепить вкладку',unpin:'Открепить вкладку',pinned:'Закреплена'});
 Object.assign(strings.en,{pin:'Pin tab',unpin:'Unpin tab',pinned:'Pinned'});
 byId('pin').onclick=()=>send('togglePin');
-let active, dirty = false, submitted = null;
+let active, dirty = false, submitted = null, drafting = false;
+// Escape gives up the new tab and returns to the page.
+document.addEventListener('keydown',e=>{ if(e.key==='Escape' && drafting) { e.preventDefault(); send('dismiss'); } });
 const address = byId('address');
 address.oninput = () => { dirty = true; };
 address.onblur = () => { dirty = false; if (address.dataset.url !== undefined) address.value = address.dataset.url; };
@@ -168,8 +170,9 @@ for (const [form, field] of [['bar','address'],['searchbar','query']]) {
 }
 for (const link of document.querySelectorAll('[data-url]')) link.onclick = () => send('navigate',{value:link.dataset.url});
 function label(el, text) { el.title = text; el.setAttribute('aria-label', text); }
-window.render = ({tabs,prefs,home,library,settings,startup,downloads,groupsOpen,commandsOpen,spaces,spacesOpen,splitOpen}) => {
- const t = tabs.items.find(t => t.id === tabs.active), l = strings[prefs.language];
+window.render = ({draft,tabs,prefs,home,library,settings,startup,downloads,groupsOpen,commandsOpen,spaces,spacesOpen,splitOpen}) => {
+ // A draft has no tab yet: the address bar and the buttons describe an empty page.
+ const t = draft ? {id:'draft',url:'',error:draft.invalid?'invalid':null} : tabs.items.find(t => t.id === tabs.active), l = strings[prefs.language];
  document.documentElement.lang = prefs.language; document.documentElement.dataset.theme = prefs.theme;
  byId('home').hidden = !home || splitOpen || spacesOpen || commandsOpen || groupsOpen || !!library || settings || !!downloads;
  renderSplit({open:splitOpen,tabs,l,language:prefs.language,send,byId,label});
@@ -200,6 +203,8 @@ window.render = ({tabs,prefs,home,library,settings,startup,downloads,groupsOpen,
  label(byId('query'),byId('query').placeholder);
  label(byId('pin'),(t.pinned?l.unpin:l.pin)+' (Ctrl+Shift+P)');
  byId('pin').setAttribute('aria-pressed',String(t.pinned));
- renderTabs({tabs,groupsOpen,language:prefs.language,l,byId,send,label});
+ drafting = !!draft && !byId('home').hidden;
+ byId('new').setAttribute('aria-pressed',String(!!draft));
+ renderTabs({tabs:draft && !groupsOpen ? {...tabs,active:null} : tabs,groupsOpen,language:prefs.language,l,byId,send,label});
 };
 send('ready');
