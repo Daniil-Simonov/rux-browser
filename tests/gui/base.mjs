@@ -32,6 +32,7 @@ test('base browser', { concurrency: 3 }, async t => {
       await rux.restart();
       await rux.wait(t => t.title === 'QA two', 'restored after exit');
       assert.deepEqual(await urls(rux), expected);
+      assert.equal((await rux.state()).tabs.items[1].title, 'QA three', 'a tab that is not loaded yet has its name');
       await rux.kill();
       await rux.start();
       await rux.wait(t => t.title === 'QA two', 'restored after kill');

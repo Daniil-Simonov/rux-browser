@@ -1,6 +1,6 @@
 use super::Profile;
 use crate::navigation;
-use rusqlite::{Result, params};
+use rusqlite::{OptionalExtension, Result, params};
 use serde::{Deserialize, Serialize};
 
 #[derive(Clone, Copy, Debug, Deserialize, Serialize, PartialEq, Eq)]
@@ -130,6 +130,17 @@ impl Profile {
         Ok(())
     }
 
+    /// The last known title of an address, for tabs that are not loaded yet.
+    pub fn title(&self, url: &str) -> Result<Option<String>> {
+        self.db
+            .query_row(
+                "SELECT title FROM visits WHERE url=?1 AND title<>'' ORDER BY id DESC LIMIT 1",
+                [url],
+                |row| row.get(0),
+            )
+            .optional()
+    }
+
     /// Corrects the title of the latest visit if it is still the same page.
     pub fn retitle(&self, url: &str, title: &str) -> Result<()> {
         self.db.execute(
@@ -239,6 +250,9 @@ mod tests {
             .map(|e| e.title)
             .collect();
         assert_eq!(titles, ["late", "B", "A"]);
+        let title = |url| p.title(url).unwrap();
+        assert_eq!(title("https://a.org/").as_deref(), Some("late"));
+        assert_eq!(title("https://unknown.org/"), None);
     }
 
     #[test]

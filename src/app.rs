@@ -36,6 +36,9 @@ pub fn run() -> Result<()> {
     let prefs = profile.read()?;
     let (startup, session, damaged) = profile.startup()?;
     let mut spaces = Workspaces::restore(session);
+    for tab in spaces.all_mut().filter(|tab| !tab.url.is_empty()) {
+        tab.title = profile.title(&tab.url)?.unwrap_or_default();
+    }
     if damaged && let Some(tab) = spaces.get_mut(spaces.tabs().active) {
         tab.error = Some("session");
     }

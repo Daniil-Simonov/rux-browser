@@ -127,6 +127,11 @@ impl Workspaces {
     pub fn tabs_mut(&mut self) -> &mut Tabs {
         &mut self.items[self.current].tabs
     }
+    pub fn all_mut(&mut self) -> impl Iterator<Item = &mut Tab> {
+        self.items
+            .iter_mut()
+            .flat_map(|space| &mut space.tabs.items)
+    }
     pub fn get_mut(&mut self, id: Id) -> Option<&mut Tab> {
         self.items
             .iter_mut()
