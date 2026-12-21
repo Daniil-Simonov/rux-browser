@@ -3,14 +3,16 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { Rux, site, sleep, until } from './harness.mjs';
+import { site, sleep, template, until } from './harness.mjs';
 
 const urls = async rux => (await rux.state()).tabs.items.map(t => t.url);
 
 test('base browser', { concurrency: 3 }, async t => {
+  const profile = await template();
+  t.after(() => profile.dispose());
   // Every scenario owns a window, a profile and a server, so they can run side by side.
   const scenario = (name, run) => t.test(name, { timeout: 60000 }, async () => {
-    const web = await site(), rux = new Rux();
+    const rux = profile.copy(), web = await site();
     try { await rux.start(); await run(rux, web); }
     finally { await rux.dispose(); web.close(); }
   });
@@ -81,6 +83,44 @@ test('base browser', { concurrency: 3 }, async t => {
         await rux.open(web.url + '/three', 'QA three');
         await rux.open(web.url + '/one', 'QA one');
       }
+    }),
+
+    scenario('a download outlives its tab and holds the window open', async (rux, web) => {
+      const files = () => readdirSync(join(rux.data, 'Downloads'), { recursive: true, withFileTypes: true })
+        .filter(f => f.isFile()).map(f => readFileSync(join(f.parentPath, f.name)));
+      const item = async () => (await rux.state()).downloads?.[0];
+      await rux.open(web.url + '/one', 'QA one');
+      await rux.send('new');
+      await rux.open(web.url + '/two', 'QA two');
+      await (await rux.page(web.url + '/two')).click('#slow');
+      await until(async () => (await item())?.state === 'pending', 'question');
+      assert.equal((await rux.state()).tabs.items.length, 2);
+      await rux.shell.click('.transfer .save');
+      await until(async () => (await item())?.bytes > 0, 'progress');
+      await rux.send('close', { id: 2 });
+      await until(async () => (await rux.state()).tabs.items.length === 1, 'tab closed');
+      const before = (await item()).bytes;
+      await until(async () => (await item()).bytes > before, 'progress after the tab is closed');
+
+      rux.pressClose();
+      await rux.answer(2);
+      await sleep(500);
+      assert.equal(rux.exit, undefined, 'Cancel keeps the window');
+      await until(async () => (await item()).state === 'completed', 'completed', 40000);
+      assert.equal(files().length, 1);
+      assert.equal(files()[0].length, 200 * 4096);
+      // The hidden page goes away with its last transfer.
+      await until(async () => (await rux.targets('Web')).every(t => t.url !== web.url + '/two'), 'page released');
+
+      await rux.send('select', { id: 1 });
+      await (await rux.page(web.url + '/one')).click('#slow');
+      await until(async () => (await item())?.state === 'pending', 'second question');
+      await rux.shell.click('.transfer .save');
+      await until(async () => (await item())?.bytes > 0, 'second progress');
+      rux.pressClose();
+      await rux.answer(1);
+      await until(() => rux.exit === 0, 'OK closes the window');
+      await until(() => files().length === 1, 'the cancelled file is removed');
     }),
     // Next scenario
   ]);

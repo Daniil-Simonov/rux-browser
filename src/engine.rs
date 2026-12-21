@@ -180,6 +180,17 @@ pub fn on_failure(view: &WebView, report: impl Fn(bool) + 'static) -> Result<()>
     Ok(())
 }
 
+/// Silences the page of a closed tab that only finishes its downloads.
+pub fn retire(view: &WebView) -> Result<()> {
+    view.set_visible(false)?;
+    unsafe {
+        let core = view.webview();
+        core.cast::<ICoreWebView2_8>()?.SetIsMuted(true)?;
+        core.Stop()?;
+    }
+    Ok(())
+}
+
 pub fn history(view: &WebView) -> Result<(bool, bool)> {
     let mut back = BOOL::default();
     let mut forward = BOOL::default();

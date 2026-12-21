@@ -1,7 +1,7 @@
 // Drives a disposable copy of the real EXE through the WebView2 debugging port.
 // The port is enabled only by the environment of the test process.
 import { spawn, execFile } from 'node:child_process';
-import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { copyFileSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { join, resolve } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
@@ -120,18 +120,33 @@ export class Rux {
     try { db.prepare(query).run(...args); } finally { db.close(); }
   }
   // Same as the window close button: WM_CLOSE without /F.
+  pressClose() { execFile('taskkill', ['/PID', String(this.child.pid)], () => {}); }
+  // Presses a button of the native question owned by this window: 1 is OK, 2 is Cancel.
+  answer(button) {
+    const script = `Add-Type -Namespace Q -Name W -MemberDefinition '
+      [DllImport("user32.dll", CharSet=CharSet.Unicode)] public static extern IntPtr FindWindowEx(IntPtr p, IntPtr a, string c, string t);
+      [DllImport("user32.dll")] public static extern int GetWindowThreadProcessId(IntPtr h, out int p);
+      [DllImport("user32.dll")] public static extern bool PostMessage(IntPtr h, int m, IntPtr w, IntPtr l);'
+      for($i=0;$i -lt 50;$i++){ $h=[IntPtr]::Zero
+        while(($h=[Q.W]::FindWindowEx(0,$h,'#32770','Rux Browser')) -ne 0){ $p=0; [void][Q.W]::GetWindowThreadProcessId($h,[ref]$p)
+          if($p -eq ${this.child.pid}){ [void][Q.W]::PostMessage($h,0x111,${button},0); exit 0 } }
+        Start-Sleep -Milliseconds 100 }
+      exit 1`;
+    return new Promise((ok, fail) => execFile('powershell', ['-NoProfile', '-Command', script],
+      error => error ? fail(new Error('no question from Rux')) : ok()));
+  }
   async close() {
     this.shell?.close();
     if (this.exit !== undefined) return;
-    execFile('taskkill', ['/PID', String(this.child.pid)], () => {});
+    this.pressClose();
     await until(() => this.exit !== undefined, 'exit after WM_CLOSE');
     await this.settle();
   }
   async kill() { this.shell?.close(); this.child.kill(); await until(() => this.exit !== undefined, 'kill'); await this.settle(); }
   // WebView2 helper processes outlive the window for a moment and hold the profile.
   async settle() {
-    for (const kind of ['Interface', 'Web'])
-      await until(async () => { try { await this.targets(kind); return false; } catch { return true; } }, kind + ' released', 15000);
+    await Promise.all(['Interface', 'Web'].map(kind =>
+      until(() => !existsSync(join(this.data, kind, 'EBWebView', 'lockfile')), kind + ' released', 15000)));
   }
   async restart() { await this.close(); return this.start(); }
   async dispose() {
@@ -139,6 +154,26 @@ export class Rux {
     if (process.env.RUX_KEEP) return;
     try { rmSync(this.dir, { recursive: true, force: true, maxRetries: 20, retryDelay: 200 }); } catch { /* leave locked files in .qa */ }
   }
+}
+
+// The first page in a new WebView2 profile takes many seconds. Create the engine files once
+// and give every scenario its own copy, without the Rux database.
+export async function template() {
+  const web = await site(), rux = new Rux();
+  try {
+    await rux.start();
+    await rux.send('navigate', { value: web.url + '/one' });
+    await rux.wait(t => t.title === 'QA one', 'first page', 40000);
+    await rux.close();
+  } finally { web.close(); }
+  return {
+    copy() {
+      const next = new Rux();
+      cpSync(rux.data, next.data, { recursive: true, filter: path => !/settings\.sqlite3|instance\.lock|\.tmp$/.test(path) });
+      return next;
+    },
+    dispose: () => rux.dispose(),
+  };
 }
 
 export async function site() {

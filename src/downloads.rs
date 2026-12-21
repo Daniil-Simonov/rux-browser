@@ -264,6 +264,12 @@ impl Manager {
         }
     }
 
+    pub fn running(&self, tab: Option<Id>) -> bool {
+        self.items
+            .iter()
+            .any(|i| i.state == State::Running && tab.is_none_or(|id| id == i.tab))
+    }
+
     /// The engine that carried these transfers is gone.
     pub fn abandon(&mut self) {
         for item in &mut self.items {

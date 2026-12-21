@@ -17,7 +17,15 @@ use tao::{
     dpi::{LogicalSize, PhysicalPosition, PhysicalSize},
     event::{Event as NativeEvent, WindowEvent},
     event_loop::{ControlFlow, EventLoopBuilder},
+    platform::windows::WindowExtWindows,
     window::{Window, WindowBuilder},
+};
+use windows::{
+    Win32::{
+        Foundation::HWND,
+        UI::WindowsAndMessaging::{IDOK, MB_DEFBUTTON2, MB_ICONWARNING, MB_OKCANCEL, MessageBoxW},
+    },
+    core::{HSTRING, w},
 };
 use wry::{Rect, WebContext, WebView};
 
@@ -42,6 +50,7 @@ pub fn run() -> Result<()> {
     let mut app = App {
         shell,
         pages: HashMap::new(),
+        retired: HashMap::new(),
         context,
         shell_context,
         window,
@@ -66,8 +75,10 @@ pub fn run() -> Result<()> {
                 event: WindowEvent::CloseRequested,
                 ..
             } => {
-                app.downloads.borrow_mut().cancel_pending(None);
-                *flow = ControlFlow::Exit;
+                if app.confirm_exit() {
+                    app.downloads.borrow_mut().cancel_pending(None);
+                    *flow = ControlFlow::Exit;
+                }
                 Ok(())
             }
             NativeEvent::WindowEvent {
@@ -102,6 +113,8 @@ enum Panel {
 struct App {
     shell: WebView,
     pages: HashMap<Id, WebView>,
+    /// Pages of closed tabs that still carry a download.
+    retired: HashMap<Id, WebView>,
     downloads: Downloads,
     panel: Option<Panel>,
     startup: Startup,
@@ -124,6 +137,7 @@ impl App {
         match event {
             Event::Transfer => {
                 self.downloads.borrow_mut().update();
+                self.release_retired();
                 if matches!(self.panel, Some(Panel::Downloads)) {
                     self.render()?;
                 }
@@ -304,7 +318,12 @@ impl App {
             Command::CloseActive => return self.command(Command::Close { id }),
             Command::Close { id } => {
                 self.downloads.borrow_mut().cancel_pending(Some(id));
-                self.pages.remove(&id);
+                if let Some(page) = self.pages.remove(&id)
+                    && self.downloads.borrow().running(Some(id))
+                {
+                    engine::retire(&page)?;
+                    self.retired.insert(id, page);
+                }
                 self.spaces.tabs_mut().close(id);
             }
             Command::Select { id } => {
@@ -406,6 +425,32 @@ impl App {
         Ok(())
     }
 
+    fn release_retired(&mut self) {
+        let downloads = self.downloads.borrow();
+        self.retired.retain(|id, _| downloads.running(Some(*id)));
+    }
+
+    fn confirm_exit(&self) -> bool {
+        self.downloads.borrow_mut().update();
+        if !self.downloads.borrow().running(None) {
+            return true;
+        }
+        let text = match self.prefs.language {
+            Language::Ru => "Загрузка файла ещё не закончена. Закрыть Rux и отменить её?",
+            Language::En => "A download is still in progress. Close Rux and cancel it?",
+        };
+        // Cancel is the default button and the result of closing the dialog.
+        let answer = unsafe {
+            MessageBoxW(
+                Some(HWND(self.window.hwnd() as _)),
+                &HSTRING::from(text),
+                w!("Rux Browser"),
+                MB_OKCANCEL | MB_ICONWARNING | MB_DEFBUTTON2,
+            )
+        };
+        answer == IDOK
+    }
+
     /// Creates views for visible tabs that have an address but no page yet.
     fn open_visible(&mut self) -> Result<()> {
         for visible in self.spaces.tabs().visible_ids() {
@@ -442,6 +487,7 @@ impl App {
     fn engine_lost(&mut self) -> Result<()> {
         self.epoch += 1;
         self.pages.clear();
+        self.retired.clear();
         self.downloads.borrow_mut().abandon();
         let again = self
             .engine_failure
