@@ -52,10 +52,8 @@ pub fn page(
             );
             allowed
         })
-        .with_new_window_req_handler(move |_, _| {
-            post(&popup, Event::Status(id, Some("popup")));
-            NewWindowResponse::Deny
-        })
+        // The decision is made below, where WebView2 tells who asked for the window.
+        .with_new_window_req_handler(|_, _| NewWindowResponse::Deny)
         .with_document_title_changed_handler(move |title_text| {
             post(
                 &title,
@@ -97,6 +95,31 @@ pub fn page(
                 })),
                 &mut token,
             )?;
+        core.add_NewWindowRequested(
+            &NewWindowRequestedEventHandler::create(Box::new(move |_, args| {
+                let Some(args) = args else { return Ok(()) };
+                args.SetHandled(true)?;
+                let mut user = BOOL::default();
+                args.IsUserInitiated(&mut user)?;
+                let mut raw = windows::core::PWSTR::null();
+                args.Uri(&mut raw)?;
+                let url = take_pwstr(raw);
+                post(
+                    &popup,
+                    if user.as_bool() && navigation::allowed(&url) {
+                        Event::OpenTab {
+                            opener: id,
+                            url,
+                            background: GetKeyState(VK_CONTROL.0.into()) < 0,
+                        }
+                    } else {
+                        Event::Status(id, Some("popup"))
+                    },
+                );
+                Ok(())
+            })),
+            &mut token,
+        )?;
         core.add_SourceChanged(
             &SourceChangedEventHandler::create(Box::new(move |_, args| {
                 if let Some(args) = args {

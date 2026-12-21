@@ -224,6 +224,18 @@ test('base browser', { concurrency: 3 }, async t => {
       await rux.shell.click('#rows .entry button:last-child');
       await rows(0);
     }),
+
+    scenario('user links open tabs and script windows stay blocked', async (rux, web) => {
+      await rux.open(web.url + '/one', 'QA one');
+      const page = await rux.page(web.url + '/one');
+      await page.eval(`window.open('/popup')`);
+      await rux.wait(t => t.error === 'popup', 'script window blocked');
+      assert.equal((await rux.state()).tabs.items.length, 1);
+      await page.click('#blank');
+      await rux.wait((t, s) => t.url === web.url + '/blank' && t.title === 'QA blank' && s.tabs.items.length === 2, 'new tab');
+      await rux.send('closeActive');
+      await rux.wait(t => t.url === web.url + '/one', 'back to the first tab');
+    }),
     // Next scenario
   ]);
 });

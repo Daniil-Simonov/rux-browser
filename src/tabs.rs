@@ -95,6 +95,19 @@ impl Tabs {
         });
         self.active
     }
+    /// Adds a tab with an address. In the background the view on screen stays as it is.
+    pub fn open(&mut self, url: String, background: bool) -> Id {
+        let (active, split) = (self.active, self.split.take());
+        let id = self.add();
+        if let Some(tab) = self.get_mut(id) {
+            tab.url = url;
+        }
+        if background {
+            self.active = active;
+            self.split = split;
+        }
+        id
+    }
     pub fn toggle_pin(&mut self) {
         let Some(index) = self.items.iter().position(|tab| tab.id == self.active) else {
             return;
@@ -157,6 +170,20 @@ mod tests {
         assert_eq!(reopened.items[0].url, "https://c.org/");
         reopened.close(reopened.items[0].id);
         assert_eq!(reopened.session().pinned, 0);
+    }
+    #[test]
+    fn links_open_beside_the_current_view_or_replace_it() {
+        let mut tabs = Tabs::default();
+        for n in 1..=2 {
+            tabs.open(format!("https://example.org/{n}"), false);
+        }
+        let split = r#"{"ids":[1,2],"rows":false,"weights":[1,1]}"#;
+        tabs.set_split(serde_json::from_str(split).unwrap());
+        let id = tabs.open("https://example.org/3".into(), true);
+        assert_eq!((tabs.active, tabs.visible_ids()), (2, vec![1, 2]));
+        assert_eq!(tabs.get_mut(id).unwrap().url, "https://example.org/3");
+        let id = tabs.open("https://example.org/4".into(), false);
+        assert_eq!((tabs.active, tabs.visible_ids()), (id, vec![id]));
     }
     #[test]
     fn invalid_restored_addresses_stay_blank() {

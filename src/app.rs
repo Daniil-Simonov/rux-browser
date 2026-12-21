@@ -191,6 +191,20 @@ impl App {
                     (tab.back, tab.forward) = engine::history(view)?;
                 }
             }
+            Event::OpenTab {
+                opener,
+                url,
+                background,
+            } => {
+                let tabs = self.spaces.tabs_mut();
+                if !tabs.items.iter().any(|t| t.id == opener) {
+                    return Ok(());
+                }
+                let id = tabs.open(url, background);
+                if !background {
+                    self.command(Command::Select { id })?;
+                }
+            }
             Event::InPage(id) => {
                 if let (Some(tab), Some(view)) = (self.spaces.get_mut(id), self.pages.get(&id)) {
                     let url = view.url()?;

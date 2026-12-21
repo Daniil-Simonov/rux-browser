@@ -86,6 +86,12 @@ pub enum Event {
     Command(Command),
     Changed(Id),
     PageFocus(Id),
+    /// The user followed a link that asks for a new window.
+    OpenTab {
+        opener: Id,
+        url: String,
+        background: bool,
+    },
     /// The address changed without loading a new document.
     InPage(Id),
     /// The site engine exited. Pages of this epoch are dead, later ones are not.
