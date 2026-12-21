@@ -68,6 +68,10 @@ pub fn create(window: &Window, context: &mut WebContext, proxy: &Proxy) -> Resul
         .with_url("rux://localhost/")
         .build_as_child(window)?;
     engine::shortcuts(&shell, proxy)?;
+    let failed = proxy.clone();
+    engine::on_failure(&shell, move |engine| {
+        post(&failed, Event::ShellLost(engine))
+    })?;
     Ok(shell)
 }
 

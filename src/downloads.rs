@@ -264,6 +264,16 @@ impl Manager {
         }
     }
 
+    /// The engine that carried these transfers is gone.
+    pub fn abandon(&mut self) {
+        for item in &mut self.items {
+            if item.operation.take().is_some() {
+                item.pending.take();
+                item.state = State::Failed;
+            }
+        }
+    }
+
     pub fn cancel_pending(&mut self, tab: Option<Id>) {
         for i in &mut self.items {
             if tab.is_none_or(|id| id == i.tab) && (i.pending.is_some() || tab.is_none()) {

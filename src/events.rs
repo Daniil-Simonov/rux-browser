@@ -86,6 +86,10 @@ pub enum Event {
     Command(Command),
     Changed(Id),
     PageFocus(Id),
+    /// The site engine exited. Pages of this epoch are dead, later ones are not.
+    EngineLost(u64),
+    /// The panel stopped. `true` when its whole engine exited, not only the page.
+    ShellLost(bool),
     Transfer,
     Matches(serde_json::Value),
     Visited(String, String),

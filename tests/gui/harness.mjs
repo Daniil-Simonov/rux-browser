@@ -73,8 +73,17 @@ export class Rux {
     this.exit = undefined;
     this.child = spawn(this.exe, [], { env: { ...process.env, WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS: '--remote-debugging-port=0' }, stdio: 'ignore' });
     this.child.on('exit', code => { this.exit = code; });
-    const target = await until(async () => (await this.targets('Interface')).find(t => t.url.startsWith('https://rux.localhost')), 'shell', 20000);
-    this.shell = await Session.open(target.webSocketDebuggerUrl);
+    return this.attach();
+  }
+  // Connects to a live panel, also after the previous one crashed.
+  async attach() {
+    this.shell?.close();
+    await until(async () => {
+      const target = (await this.targets('Interface')).find(t => t.url.startsWith('https://rux.localhost'));
+      const session = target && await Session.open(target.webSocketDebuggerUrl);
+      try { await session.call('Runtime.evaluate', { expression: '1' }); } catch (error) { session.close(); throw error; }
+      return this.shell = session;
+    }, 'shell', 20000);
     // Record every state pushed by Rust so tests can compare the model and the DOM.
     await until(() => this.shell.eval(`typeof window.render==='function'`), 'render');
     await this.shell.eval(`if(!window.__state){const draw=window.render;window.render=s=>{window.__state=s;draw(s)};} void 0`);

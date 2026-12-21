@@ -101,6 +101,8 @@ function drawTransfers(items,l) {
  }
  if(rebuild) {container.replaceChildren(fragment);container.dataset.signature=signature;}
 }
+Object.assign(strings.ru,{crashed:'Страница перестала работать. Нажмите «Обновить», чтобы открыть её снова.'});
+Object.assign(strings.en,{crashed:'The page stopped working. Press Reload to open it again.'});
 Object.assign(strings.ru,{session:'Список прошлых вкладок повреждён и не открыт. Копия сохранена в папке RuxData, файл session-damaged.'});
 Object.assign(strings.en,{session:'The previous tab list is damaged and was not opened. A copy is kept in RuxData as session-damaged.'});
 let currentList = null;
@@ -187,7 +189,7 @@ window.render = ({tabs,prefs,home,library,settings,startup,downloads,groupsOpen,
  byId('language').textContent = prefs.language === 'ru' ? 'EN' : 'RU';
  for (const field of ['address','query']) { byId(field).placeholder = l[field]; label(byId(field),l[field]); }
  byId('quick').textContent = l.quick;
- byId('back').disabled = !t.back; byId('forward').disabled = !t.forward; byId('reload').disabled = home;
+ byId('back').disabled = !t.back; byId('forward').disabled = !t.forward; byId('reload').disabled = home && !t.url;
  byId('status').textContent = l[t.error] || ''; byId('status').hidden = !t.error;
  const engineName={duckduckgo:'DuckDuckGo',google:'Google',bing:'Bing'}[startup.search];
  byId('query').placeholder=l.query.replace('DuckDuckGo',engineName);

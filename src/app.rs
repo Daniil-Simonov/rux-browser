@@ -9,7 +9,10 @@ use crate::{
         spaces::{Snapshot, Workspaces},
     },
 };
-use std::collections::HashMap;
+use std::{
+    collections::HashMap,
+    time::{Duration, Instant},
+};
 use tao::{
     dpi::{LogicalSize, PhysicalPosition, PhysicalSize},
     event::{Event as NativeEvent, WindowEvent},
@@ -40,7 +43,7 @@ pub fn run() -> Result<()> {
         shell,
         pages: HashMap::new(),
         context,
-        _shell_context: shell_context,
+        shell_context,
         window,
         search: profile.search_worker(proxy.clone())?,
         profile,
@@ -51,6 +54,9 @@ pub fn run() -> Result<()> {
         saved: spaces.session(),
         spaces,
         proxy,
+        epoch: 0,
+        engine_failure: None,
+        shell_failures: Vec::new(),
     };
     app.layout()?;
     events.run(move |event, _, flow| {
@@ -101,13 +107,16 @@ struct App {
     startup: Startup,
     saved: Snapshot,
     context: WebContext,
-    _shell_context: WebContext,
+    shell_context: WebContext,
     window: Window,
     profile: Profile,
     search: std::sync::mpsc::Sender<String>,
     prefs: Preferences,
     spaces: Workspaces,
     proxy: Proxy,
+    epoch: u64,
+    engine_failure: Option<Instant>,
+    shell_failures: Vec<Instant>,
 }
 
 impl App {
@@ -142,6 +151,9 @@ impl App {
                 return Ok(());
             }
             Event::Command(command) => self.command(command)?,
+            Event::EngineLost(epoch) if epoch == self.epoch => self.engine_lost()?,
+            Event::EngineLost(_) => return Ok(()),
+            Event::ShellLost(engine) => self.shell_lost(engine)?,
             Event::PageFocus(id) => {
                 let tabs = self.spaces.tabs_mut();
                 if self.panel.is_some()
@@ -311,8 +323,14 @@ impl App {
                 };
                 if !self.pages.contains_key(&id) {
                     let (_, content) = self.bounds();
-                    let view =
-                        engine::page(&self.window, &mut self.context, id, &self.proxy, content)?;
+                    let view = engine::page(
+                        &self.window,
+                        &mut self.context,
+                        id,
+                        &self.proxy,
+                        content,
+                        self.epoch,
+                    )?;
                     Manager::attach(&self.downloads, &view, id, &self.proxy)?;
                     view.load_url(url.as_str())?;
                     self.pages.insert(id, view);
@@ -370,32 +388,7 @@ impl App {
             }
         }
         if self.panel.is_none() {
-            for visible in self.spaces.tabs().visible_ids() {
-                if self.pages.contains_key(&visible) {
-                    continue;
-                }
-                let Some(url) = self
-                    .spaces
-                    .tabs()
-                    .items
-                    .iter()
-                    .find(|t| t.id == visible && !t.url.is_empty())
-                    .map(|t| t.url.clone())
-                else {
-                    continue;
-                };
-                let (_, content) = self.bounds();
-                let page = engine::page(
-                    &self.window,
-                    &mut self.context,
-                    visible,
-                    &self.proxy,
-                    content,
-                )?;
-                Manager::attach(&self.downloads, &page, visible, &self.proxy)?;
-                page.load_url(&url)?;
-                self.pages.insert(visible, page);
-            }
+            self.open_visible()?;
         }
         self.layout()?;
         if focus_address {
@@ -411,6 +404,77 @@ impl App {
             self.shell.focus()?;
         }
         Ok(())
+    }
+
+    /// Creates views for visible tabs that have an address but no page yet.
+    fn open_visible(&mut self) -> Result<()> {
+        for visible in self.spaces.tabs().visible_ids() {
+            if self.pages.contains_key(&visible) {
+                continue;
+            }
+            let Some(url) = self
+                .spaces
+                .tabs()
+                .items
+                .iter()
+                .find(|t| t.id == visible && !t.url.is_empty())
+                .map(|t| t.url.clone())
+            else {
+                continue;
+            };
+            let (_, content) = self.bounds();
+            let page = engine::page(
+                &self.window,
+                &mut self.context,
+                visible,
+                &self.proxy,
+                content,
+                self.epoch,
+            )?;
+            Manager::attach(&self.downloads, &page, visible, &self.proxy)?;
+            page.load_url(&url)?;
+            self.pages.insert(visible, page);
+        }
+        Ok(())
+    }
+
+    /// Every page shares one engine process. Drop the dead views and reopen what is on screen.
+    fn engine_lost(&mut self) -> Result<()> {
+        self.epoch += 1;
+        self.pages.clear();
+        self.downloads.borrow_mut().abandon();
+        let again = self
+            .engine_failure
+            .replace(Instant::now())
+            .is_some_and(|last| last.elapsed() < Duration::from_secs(10));
+        if again {
+            // A page may be what kills the engine. Wait for the user this time.
+            if let Some(tab) = self.spaces.get_mut(self.spaces.tabs().active) {
+                tab.error = Some("crashed");
+            }
+        } else if self.panel.is_none() {
+            self.open_visible()?;
+        }
+        self.layout()
+    }
+
+    fn shell_lost(&mut self, engine: bool) -> Result<()> {
+        let now = Instant::now();
+        self.shell_failures
+            .retain(|t| now.duration_since(*t) < Duration::from_secs(60));
+        self.shell_failures.push(now);
+        if self.shell_failures.len() > 3 {
+            crate::alert(
+                "Панель Rux несколько раз подряд завершилась с ошибкой. Окно будет закрыто, список вкладок сохранён.",
+            );
+            std::process::exit(1);
+        }
+        if engine {
+            self.shell = crate::shell::create(&self.window, &mut self.shell_context, &self.proxy)?;
+        } else {
+            self.shell.reload()?;
+        }
+        self.layout()
     }
 
     fn bounds(&self) -> (Rect, Rect) {

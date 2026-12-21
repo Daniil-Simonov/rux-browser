@@ -49,6 +49,39 @@ test('base browser', { concurrency: 3 }, async t => {
       assert.equal(copies.length, 1);
       assert.equal(readFileSync(join(rux.data, copies[0]), 'utf8'), damaged);
     }),
+
+    scenario('a crashed page, engine and panel recover without a restart', async (rux, web) => {
+      await rux.open(web.url + '/one', 'QA one');
+      await rux.send('new');
+      await rux.open(web.url + '/two', 'QA two');
+      (await rux.page(web.url + '/two')).call('Page.crash').catch(() => {});
+      await rux.wait(t => t.error === 'crashed', 'crash notice');
+      await rux.shell.click('#reload');
+      await rux.wait(t => !t.error, 'reloaded');
+      await until(async () => await (await rux.page(web.url + '/two')).eval('document.title') === 'QA two', 'page works');
+
+      const crashEngine = async () => { const old = rux.port('Web'); (await rux.webBrowser()).call('Browser.crash').catch(() => {}); return old; };
+      const loads = web.hits.get('/two'), port = await crashEngine();
+      await until(() => web.hits.get('/two') > loads && rux.port('Web') !== port, 'reopened by itself');
+      await rux.wait(t => !t.error && t.title === 'QA two', 'healthy');
+      await rux.send('select', { id: 1 });
+      await rux.wait(t => t.title === 'QA one' && !t.error, 'other tab');
+      await until(async () => await (await rux.page(web.url + '/one')).eval('document.title') === 'QA one', 'other page works');
+
+      // A second failure in a row waits for the user instead of looping.
+      await crashEngine();
+      await rux.wait(t => t.error === 'crashed', 'second notice');
+      await rux.shell.click('#reload');
+      await rux.wait((t, s) => !t.error && !s.home, 'second reload');
+
+      for (const method of ['Page.crash', 'Browser.crash']) {
+        rux.shell.call(method).catch(() => {});
+        await sleep(300);
+        await rux.attach();
+        await rux.open(web.url + '/three', 'QA three');
+        await rux.open(web.url + '/one', 'QA one');
+      }
+    }),
     // Next scenario
   ]);
 });

@@ -34,6 +34,7 @@ pub fn page(
     id: Id,
     proxy: &Proxy,
     bounds: Rect,
+    epoch: u64,
 ) -> Result<WebView> {
     let title = proxy.clone();
     let nav = proxy.clone();
@@ -142,7 +143,41 @@ pub fn page(
         )?;
     }
     shortcuts(&view, proxy)?;
+    let failed = proxy.clone();
+    on_failure(&view, move |engine| {
+        post(
+            &failed,
+            if engine {
+                Event::EngineLost(epoch)
+            } else {
+                Event::Status(id, Some("crashed"))
+            },
+        );
+    })?;
     Ok(view)
+}
+
+/// Reports a dead page (`false`) or a dead browser process (`true`).
+/// WebView2 restarts GPU and utility processes on its own.
+pub fn on_failure(view: &WebView, report: impl Fn(bool) + 'static) -> Result<()> {
+    unsafe {
+        let mut token = 0;
+        view.webview().add_ProcessFailed(
+            &ProcessFailedEventHandler::create(Box::new(move |_, args| {
+                let Some(args) = args else { return Ok(()) };
+                let mut kind = COREWEBVIEW2_PROCESS_FAILED_KIND::default();
+                args.ProcessFailedKind(&mut kind)?;
+                match kind {
+                    COREWEBVIEW2_PROCESS_FAILED_KIND_BROWSER_PROCESS_EXITED => report(true),
+                    COREWEBVIEW2_PROCESS_FAILED_KIND_RENDER_PROCESS_EXITED => report(false),
+                    _ => {}
+                }
+                Ok(())
+            })),
+            &mut token,
+        )?;
+    }
+    Ok(())
 }
 
 pub fn history(view: &WebView) -> Result<(bool, bool)> {
