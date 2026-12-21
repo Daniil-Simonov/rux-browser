@@ -122,6 +122,39 @@ test('base browser', { concurrency: 3 }, async t => {
       await until(() => rux.exit === 0, 'OK closes the window');
       await until(() => files().length === 1, 'the cancelled file is removed');
     }),
+
+    scenario('unsaved edits survive a language change', async (rux, web) => {
+      for (const n of ['one', 'two', 'three']) { await rux.open(web.url + '/' + n, 'QA ' + n); if (n !== 'three') await rux.send('new'); }
+      const js = code => rux.shell.eval(code);
+      const language = async () => { const old = (await rux.state()).prefs.language; await rux.shell.click('#language');
+        await until(async () => (await rux.state()).prefs.language !== old, 'language'); };
+      const type = (id, value) => js(`{const e=document.getElementById('${id}');e.value='${value}';e.dispatchEvent(new Event('input'));e.dispatchEvent(new Event('change'));}`);
+      await rux.shell.click('#spaces');
+      await until(() => js(`!spacePanel.hidden`), 'workspaces');
+      await rux.shell.click('#spaceList button:nth-of-type(3)');
+      await type('spaceName', 'Unsaved');
+      await language();
+      assert.equal(await js('spaceName.value'), 'Unsaved');
+      await rux.shell.click('#spaceSubmit');
+      await until(async () => (await rux.state()).spaces.items[0].label.name === 'Unsaved', 'renamed');
+
+      await rux.shell.click('#split');
+      await until(() => js(`!splitPanel.hidden`), 'split');
+      const view = () => js(`[orientation.value,...[...paneList.children].map(r=>r.querySelector('input').checked+r.querySelector('select').value)]`);
+      await js(`for(const c of paneList.querySelectorAll('input')) if(!c.checked) c.click()`);
+      await type('orientation', 'rows');
+      const draft = await view();
+      await language();
+      assert.deepEqual(await view(), draft);
+      await rux.shell.click('#applySplit');
+      await until(async () => { const s = (await rux.state()).tabs.split; return s?.rows && s.ids.length === 3; }, 'three panes applied');
+
+      await rux.shell.click('#groups');
+      await until(() => js(`!groupPanel.hidden`), 'groups');
+      await type('groupName', 'Draft');
+      await language();
+      assert.equal(await js('groupName.value'), 'Draft');
+    }),
     // Next scenario
   ]);
 });

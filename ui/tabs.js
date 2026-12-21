@@ -26,7 +26,7 @@ function button(text, action) {
  return node;
 }
 
-let lastStrip = '', lastPanel = '', editing = null;
+let lastStrip = '', lastPanel = '', editing = null, dirty = false;
 
 function drawPanel({tabs, l, byId, label, send, language}, words, dispatch) {
  const field = byId('groupName'), color = byId('groupColor');
@@ -34,6 +34,7 @@ function drawPanel({tabs, l, byId, label, send, language}, words, dispatch) {
  const full = tabs.groups.length >= 64;
  const update = group => {
    editing = group?.id ?? null;
+   dirty = false;
    field.value = group?.name ?? '';
    color.value = group?.color ?? colors[tabs.groups.length % colors.length];
    byId('groupReset').hidden = !group;
@@ -42,6 +43,9 @@ function drawPanel({tabs, l, byId, label, send, language}, words, dispatch) {
  };
  const signature = JSON.stringify([language,tabs.groups,tabs.active,tabs.items.map(t=>[t.id,t.pinned,t.group])]);
  if (lastPanel !== signature) {
+   // Rebuilding the lists must not drop an edit in progress.
+   const draft = dirty && {name:field.value,color:color.value,editing};
+   field.oninput = color.onchange = () => { dirty = true; };
    byId('groupHeading').textContent = words.heading;
    byId('moveHeading').textContent = words.move;
    byId('groupInfo').textContent = full ? words.limit : active.pinned ? words.locked : words.hint;
@@ -54,6 +58,11 @@ function drawPanel({tabs, l, byId, label, send, language}, words, dispatch) {
    label(color, words.color);
    color.replaceChildren(...colors.map((c,i) => new Option(words.colors[i],c)));
    update(tabs.groups.find(g=>g.id===editing));
+   if (draft && draft.editing === editing) {
+     field.value = draft.name;
+     color.value = draft.color;
+     dirty = true;
+   }
    byId('groupForm').onsubmit = e => {
      e.preventDefault();
      const name = field.value.trim();
@@ -115,7 +124,7 @@ export function renderTabs(context) {
  open.onclick = () => send(groupsOpen?'dismiss':'groups');
  byId('groupPanel').hidden = !groupsOpen;
  if (groupsOpen) drawPanel(context, words, dispatch);
- else { lastPanel = ''; editing = null; }
+ else { lastPanel = ''; editing = null; dirty = false; }
  const key = JSON.stringify([language,tabs.groups,tabs.active,tabs.items.map(t=>[t.id,t.title,t.url,t.pinned,t.group])]);
  if (key === lastStrip) return;
  lastStrip = key;

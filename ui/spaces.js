@@ -7,7 +7,7 @@ const labels={
      name:'Name',icon:'Icon',color:'Color',create:'Create',edit:'Edit',remove:'Remove',move:'Move tab here',colors:['Green','Blue','Amber','Rose','Violet'],icons:['Home','Book','Case','Star','Leaf']}
 };
 
-let signature='',editing=null;
+let signature='',editing=null,dirty=false;
 export function renderSpaces({spaces,tabs,open,l,language,send,byId,label}) {
   const words=labels[language], trigger=byId('spaces');
   const current=spaces.items.find(space=>space.id===spaces.current);
@@ -16,12 +16,15 @@ export function renderSpaces({spaces,tabs,open,l,language,send,byId,label}) {
   label(trigger,words.title+' · '+current.label.name+' (Ctrl+Shift+E)');
   trigger.onclick=()=>send(open?'dismiss':'spaces');
   byId('spacePanel').hidden=!open;
-  if(!open) {signature='';editing=null;return;}
+  if(!open) {signature='';editing=null;dirty=false;return;}
   const next=JSON.stringify([language,spaces,tabs.active]);
   if(signature===next) return;
   const initial=!signature;
   signature=next;
   const name=byId('spaceName'), icon=byId('spaceIcon'), color=byId('spaceColor');
+  // Rebuilding the lists must not drop an edit in progress.
+  const draft=dirty && {name:name.value,icon:icon.value,color:color.value,editing};
+  name.oninput=icon.onchange=color.onchange=()=>{dirty=true;};
   const dispatch=action=>send('workspace',{action});
   byId('spaceTitle').textContent=words.title;
   byId('spaceInfo').textContent=words.info;
@@ -35,6 +38,7 @@ export function renderSpaces({spaces,tabs,open,l,language,send,byId,label}) {
   icon.replaceChildren(...Object.entries(icons).map(([id,symbol],i)=>new Option(symbol+' '+words.icons[i],id)));
   function edit(space) {
     editing=space?.id??null;
+    dirty=false;
     name.value=space?.label.name||'';
     icon.value=space?.label.icon??'case';
     color.value=space?.label.color??colors[spaces.items.length%colors.length];
@@ -43,6 +47,10 @@ export function renderSpaces({spaces,tabs,open,l,language,send,byId,label}) {
     byId('spaceReset').hidden=!space;
   }
   edit(spaces.items.find(s=>s.id===editing));
+  if(draft && draft.editing===editing) {
+    for(const [field,key] of [[name,'name'],[icon,'icon'],[color,'color']]) field.value=draft[key];
+    dirty=true;
+  }
   label(byId('spaceReset'),l.cancel);
   byId('spaceReset').onclick=()=>edit(null);
   byId('spaceForm').onsubmit=e=>{
