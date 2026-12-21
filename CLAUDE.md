@@ -42,6 +42,7 @@
 | Раздача ресурсов панели, CSP, проверка источника команд | `src/shell.rs`. Новый файл из `ui/` надо добавить в `asset` |
 | Разметка, строки RU/EN, связь с Rust | `ui/shell.html`, `ui/shell.js` (`strings`, `render`) |
 | Тесты | Rust рядом с кодом в `src/`, JS в `tests/*.mjs`, сервер страниц `tests/download_server.py` |
+| Проверка настоящего окна | `tests/gui/base.mjs` (сценарии), `tests/gui/harness.mjs` (запуск копии EXE в `.qa`, управление через отладочный порт) |
 
 Путь команды: `send()` в панели → `src/shell.rs` → `App::command` → модель и SQLite → `window.render(state)`.
 
@@ -53,6 +54,8 @@
 .\scripts\verify.ps1        # всё сразу: JS, fmt (пишет в файлы), check, clippy, тесты, сборка
 python -u tests/download_server.py   # локальные страницы на 127.0.0.1:18756
 ```
+
+Проверка окна после сборки: `node --test tests/gui/base.mjs`. Берёт EXE из `target/development/release`, сама создаёт и удаляет профили.
 
 Отдельно: `node --test tests/*.mjs`, `.\scripts\cargo.cmd clippy --locked --all-targets -- -D warnings`, `.\scripts\cargo.cmd test --locked`.
 

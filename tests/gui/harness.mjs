@@ -1,0 +1,155 @@
+// Drives a disposable copy of the real EXE through the WebView2 debugging port.
+// The port is enabled only by the environment of the test process.
+import { spawn, execFile } from 'node:child_process';
+import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { createServer } from 'node:http';
+import { join, resolve } from 'node:path';
+import { DatabaseSync } from 'node:sqlite';
+
+export const root = resolve(import.meta.dirname, '../..');
+export const sleep = ms => new Promise(done => setTimeout(done, ms));
+
+export async function until(check, what, timeout = 10000) {
+  const end = Date.now() + timeout;
+  let last;
+  for (;;) {
+    try { const value = await check(); if (value) return value; last = value; }
+    catch (error) { last = error; }
+    if (Date.now() > end) throw new Error(`Timeout: ${what} (${last?.message ?? last})`);
+    await sleep(60);
+  }
+}
+
+class Session {
+  static async open(url) {
+    const s = new Session();
+    s.pending = new Map(); s.id = 0;
+    s.socket = new WebSocket(url);
+    s.socket.onmessage = ({ data }) => {
+      const message = JSON.parse(data), waiter = s.pending.get(message.id);
+      if (!waiter) return;
+      s.pending.delete(message.id);
+      message.error ? waiter.reject(new Error(message.error.message)) : waiter.resolve(message.result);
+    };
+    s.socket.onclose = () => { for (const w of s.pending.values()) w.reject(new Error('closed')); s.pending.clear(); };
+    await new Promise((ok, fail) => { s.socket.onopen = ok; s.socket.onerror = () => fail(new Error('socket')); });
+    return s;
+  }
+  call(method, params = {}) {
+    return new Promise((resolve, reject) => {
+      const id = ++this.id;
+      const timer = setTimeout(() => { this.pending.delete(id); reject(new Error(method + ' timed out')); }, 5000);
+      const end = action => value => { clearTimeout(timer); action(value); };
+      this.pending.set(id, { resolve: end(resolve), reject: end(reject) });
+      this.socket.send(JSON.stringify({ id, method, params }));
+    });
+  }
+  async eval(expression, userGesture = false) {
+    const r = await this.call('Runtime.evaluate', { expression, awaitPromise: true, returnByValue: true, userGesture });
+    if (r.exceptionDetails) throw new Error(r.exceptionDetails.exception?.description ?? r.exceptionDetails.text);
+    return r.result.value;
+  }
+  async click(selector) {
+    const point = await this.eval(`(()=>{const e=document.querySelector(${JSON.stringify(selector)});e.scrollIntoView({block:'nearest'});
+      const r=e.getBoundingClientRect();return {x:r.x+r.width/2,y:r.y+r.height/2}})()`);
+    for (const type of ['mousePressed', 'mouseReleased'])
+      await this.call('Input.dispatchMouseEvent', { type, ...point, button: 'left', clickCount: 1 });
+  }
+  close() { this.socket.close(); }
+}
+
+export class Rux {
+  constructor(dir) {
+    mkdirSync(join(root, '.qa'), { recursive: true });
+    this.dir = dir ?? mkdtempSync(join(root, '.qa', 'auto-'));
+    this.exe = join(this.dir, 'rux-browser.exe');
+    if (!existsSync(this.exe)) copyFileSync(process.env.RUX_EXE ?? join(root, 'target/development/release/rux-browser.exe'), this.exe);
+    this.data = join(this.dir, 'RuxData');
+  }
+  port(kind) { return readFileSync(join(this.data, kind, 'EBWebView', 'DevToolsActivePort'), 'utf8').split('\n')[0]; }
+  async targets(kind) { return (await fetch(`http://127.0.0.1:${this.port(kind)}/json`)).json(); }
+  async start() {
+    for (const kind of ['Interface', 'Web']) rmSync(join(this.data, kind, 'EBWebView', 'DevToolsActivePort'), { force: true });
+    this.exit = undefined;
+    this.child = spawn(this.exe, [], { env: { ...process.env, WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS: '--remote-debugging-port=0' }, stdio: 'ignore' });
+    this.child.on('exit', code => { this.exit = code; });
+    const target = await until(async () => (await this.targets('Interface')).find(t => t.url.startsWith('https://rux.localhost')), 'shell', 20000);
+    this.shell = await Session.open(target.webSocketDebuggerUrl);
+    // Record every state pushed by Rust so tests can compare the model and the DOM.
+    await until(() => this.shell.eval(`typeof window.render==='function'`), 'render');
+    await this.shell.eval(`if(!window.__state){const draw=window.render;window.render=s=>{window.__state=s;draw(s)};} void 0`);
+    await this.send('ready');
+    await until(() => this.state(), 'first state');
+    return this;
+  }
+  send(op, args = {}) { return this.shell.eval(`window.ipc.postMessage(${JSON.stringify(JSON.stringify({ op, ...args }))})`); }
+  state() { return this.shell.eval('window.__state'); }
+  async tab() { const s = await this.state(); return s.tabs.items.find(t => t.id === s.tabs.active); }
+  // Waits for a condition on the active tab: (tab, state) => boolean
+  wait(check, what, timeout) {
+    return until(async () => { const s = await this.state(); const t = s.tabs.items.find(t => t.id === s.tabs.active); return check(t, s) && t; }, what, timeout);
+  }
+  async open(url, title) {
+    await this.send('navigate', { value: url });
+    return this.wait(t => t.url === url && (!title || t.title === title), 'open ' + url);
+  }
+  async page(url) {
+    const target = await until(async () => (await this.targets('Web')).find(t => t.type === 'page' && t.url === url), 'page ' + url);
+    return Session.open(target.webSocketDebuggerUrl);
+  }
+  async webBrowser() {
+    const info = await (await fetch(`http://127.0.0.1:${this.port('Web')}/json/version`)).json();
+    return Session.open(info.webSocketDebuggerUrl);
+  }
+  text(id) { return this.shell.eval(`document.getElementById(${JSON.stringify(id)}).textContent`); }
+  sql(query) {
+    const db = new DatabaseSync(join(this.data, 'settings.sqlite3'), { readOnly: true, timeout: 3000 });
+    try { return db.prepare(query).all(); } finally { db.close(); }
+  }
+  write(query, ...args) {
+    const db = new DatabaseSync(join(this.data, 'settings.sqlite3'));
+    try { db.prepare(query).run(...args); } finally { db.close(); }
+  }
+  // Same as the window close button: WM_CLOSE without /F.
+  async close() {
+    this.shell?.close();
+    if (this.exit !== undefined) return;
+    execFile('taskkill', ['/PID', String(this.child.pid)], () => {});
+    await until(() => this.exit !== undefined, 'exit after WM_CLOSE');
+    await this.settle();
+  }
+  async kill() { this.shell?.close(); this.child.kill(); await until(() => this.exit !== undefined, 'kill'); await this.settle(); }
+  // WebView2 helper processes outlive the window for a moment and hold the profile.
+  async settle() {
+    for (const kind of ['Interface', 'Web'])
+      await until(async () => { try { await this.targets(kind); return false; } catch { return true; } }, kind + ' released', 15000);
+  }
+  async restart() { await this.close(); return this.start(); }
+  async dispose() {
+    try { if (this.exit === undefined && this.child) await this.kill(); } catch { /* already gone */ }
+    if (process.env.RUX_KEEP) return;
+    try { rmSync(this.dir, { recursive: true, force: true, maxRetries: 20, retryDelay: 200 }); } catch { /* leave locked files in .qa */ }
+  }
+}
+
+export async function site() {
+  const hits = new Map();
+  const server = createServer(async (request, response) => {
+    const path = request.url;
+    hits.set(path, (hits.get(path) ?? 0) + 1);
+    if (path === '/small' || path === '/slow') {
+      const blocks = path === '/small' ? 1 : 200;
+      response.writeHead(200, { 'Content-Type': 'application/octet-stream', 'Content-Length': blocks * 4096, 'Content-Disposition': 'attachment; filename="rux-test.txt"' });
+      for (let i = 0; i < blocks && !response.destroyed; i++) { response.write('Rux!'.repeat(1024)); if (blocks > 1) await sleep(100); }
+      return response.end();
+    }
+    if (path === '/redirect') { response.writeHead(302, { Location: '/two' }); return response.end(); }
+    const name = path.slice(1) || 'root';
+    response.writeHead(path === '/missing' ? 404 : 200, { 'Content-Type': 'text/html; charset=utf-8' });
+    response.end(`<!doctype html><title>QA ${name}</title><h1>${name}</h1>
+      <a id="two" href="/two">two</a> <a id="blank" href="/blank" target="_blank">blank</a>
+      <a id="small" href="/small">small</a> <a id="slow" href="/slow">slow</a> <a id="mail" href="mailto:a@b.c">mail</a>`);
+  });
+  await new Promise(done => server.listen(0, '127.0.0.1', done));
+  return { url: `http://127.0.0.1:${server.address().port}`, hits, close: () => { server.closeAllConnections(); server.close(); } };
+}

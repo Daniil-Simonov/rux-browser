@@ -101,6 +101,8 @@ function drawTransfers(items,l) {
  }
  if(rebuild) {container.replaceChildren(fragment);container.dataset.signature=signature;}
 }
+Object.assign(strings.ru,{session:'Список прошлых вкладок повреждён и не открыт. Копия сохранена в папке RuxData, файл session-damaged.'});
+Object.assign(strings.en,{session:'The previous tab list is damaged and was not opened. A copy is kept in RuxData as session-damaged.'});
 let currentList = null;
 const openList = (list,page=0) => send('library',{list,page});
 for(const list of ['history','bookmarks']) byId(list).onclick=()=>openList(list);

@@ -2,6 +2,7 @@ use super::Profile;
 use crate::{navigation::Search, tabs::spaces::Snapshot};
 use rusqlite::{Result, params};
 use serde::Serialize;
+use std::io::Write;
 
 #[derive(Clone, Copy, Serialize)]
 pub struct Startup {
@@ -10,7 +11,34 @@ pub struct Startup {
 }
 
 impl Profile {
-    pub fn startup(&self) -> Result<(Startup, Snapshot)> {
+    /// The third value reports that a stored snapshot was unreadable and moved to a file.
+    pub fn startup(&self) -> Result<(Startup, Snapshot, bool), Box<dyn std::error::Error>> {
+        let (settings, raw) = self.stored_startup()?;
+        let Some(raw) = raw.filter(|_| settings.restore) else {
+            return Ok((settings, Snapshot::default(), false));
+        };
+        if let Ok(session) = serde_json::from_str(&raw) {
+            return Ok((settings, session, false));
+        }
+        // The next save replaces the row, so keep the original text first.
+        // A failed copy stops the start and leaves the row as it was.
+        self.keep_unreadable(&raw)
+            .map_err(|e| format!("Не удалось сохранить копию повреждённого списка вкладок. {e}"))?;
+        Ok((settings, Snapshot::default(), true))
+    }
+
+    fn keep_unreadable(&self, raw: &str) -> std::io::Result<()> {
+        let time = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap_or_default()
+            .as_millis();
+        let mut file =
+            std::fs::File::create_new(self.root.join(format!("session-damaged-{time}.json")))?;
+        file.write_all(raw.as_bytes())?;
+        file.sync_all()
+    }
+
+    fn stored_startup(&self) -> Result<(Startup, Option<String>)> {
         self.db.query_row(
             "SELECT search,restore,session FROM startup WHERE id=1",
             [],
@@ -23,14 +51,7 @@ impl Profile {
                     "Bing" => Search::Bing,
                     _ => Search::DuckDuckGo,
                 };
-                let session = if restore {
-                    raw.as_deref()
-                        .and_then(|s| serde_json::from_str(s).ok())
-                        .unwrap_or_default()
-                } else {
-                    Snapshot::default()
-                };
-                Ok((Startup { search, restore }, session))
+                Ok((Startup { search, restore }, raw))
             },
         )
     }
@@ -124,7 +145,7 @@ mod tests {
             Default::default(),
         )
         .unwrap();
-        let (settings, saved) = profile.startup().unwrap();
+        let (settings, saved, _) = profile.startup().unwrap();
         assert_eq!(settings.search, Search::Google);
         assert_eq!(
             crate::tabs::spaces::Workspaces::restore(saved)
@@ -158,7 +179,7 @@ mod tests {
         };
         p.save_startup(settings, &Snapshot::Legacy(tabs.session()))
             .unwrap();
-        let (stored, saved) = p.startup().unwrap();
+        let (stored, saved, _) = p.startup().unwrap();
         assert_eq!(stored.search, Search::Bing);
         assert_eq!(
             crate::tabs::spaces::Workspaces::restore(saved)
@@ -174,5 +195,40 @@ mod tests {
             p.db.query_row("SELECT session IS NOT NULL FROM startup", [], |r| r.get(0))
                 .unwrap();
         assert!(!present);
+    }
+
+    #[test]
+    fn unreadable_snapshot_is_copied_before_it_can_be_replaced() {
+        let root = std::env::current_dir()
+            .unwrap()
+            .join("target")
+            .join(format!("damaged-{}", std::process::id()));
+        std::fs::create_dir_all(&root).unwrap();
+        let p = Profile::init(
+            rusqlite::Connection::open_in_memory().unwrap(),
+            root.clone(),
+        )
+        .unwrap();
+        let copies = || -> Vec<String> {
+            std::fs::read_dir(&root)
+                .unwrap()
+                .map(|f| std::fs::read_to_string(f.unwrap().path()).unwrap())
+                .collect()
+        };
+        assert!(!p.startup().unwrap().2, "an empty profile is not damaged");
+        for raw in ["{", r#"{"version":9,"windows":[]}"#] {
+            p.db.execute("UPDATE startup SET session=?1", [raw])
+                .unwrap();
+            let (_, session, damaged) = p.startup().unwrap();
+            assert!(damaged);
+            assert_eq!(session, Snapshot::default());
+            assert!(copies().contains(&raw.to_string()));
+            std::thread::sleep(std::time::Duration::from_millis(2));
+        }
+        assert_eq!(copies().len(), 2);
+        std::fs::remove_dir_all(&root).unwrap();
+        // Without a copy the start must fail and leave the row untouched.
+        assert!(p.startup().is_err());
+        assert!(p.stored_startup().unwrap().1.is_some());
     }
 }

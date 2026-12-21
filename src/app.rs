@@ -23,8 +23,11 @@ pub fn run() -> Result<()> {
     let proxy = events.create_proxy();
     let profile = Profile::open()?;
     let prefs = profile.read()?;
-    let (startup, session) = profile.startup()?;
-    let spaces = Workspaces::restore(session);
+    let (startup, session, damaged) = profile.startup()?;
+    let mut spaces = Workspaces::restore(session);
+    if damaged && let Some(tab) = spaces.get_mut(spaces.tabs().active) {
+        tab.error = Some("session");
+    }
     let window = WindowBuilder::new()
         .with_title("Rux Browser")
         .with_inner_size(LogicalSize::new(1080., 720.))
