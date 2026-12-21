@@ -8,8 +8,8 @@ import { renderTabs } from './tabs.js';
 const byId = id => document.getElementById(id);
 const send = (op, args = {}) => window.ipc.postMessage(JSON.stringify({op, ...args}));
 const strings = {
- ru: {new:'Новая вкладка',close:'Закрыть вкладку',back:'Назад',forward:'Вперёд',reload:'Обновить',address:'Адрес или поисковый запрос',query:'Поиск в DuckDuckGo или адрес сайта',submit:'Перейти',quick:'Быстрый доступ',theme:'Тема',system:'Системная',light:'Светлая',dark:'Тёмная',language:'Switch to English',invalid:'Проверьте адрес. Доступны сайты HTTP и HTTPS.',blocked:'Открытие внешнего адреса заблокировано.',download:'Загрузки файлов отключены в этой версии.',popup:'Новое окно заблокировано.',network:'Не удалось загрузить страницу. Проверьте адрес и соединение, затем обновите вкладку.',operation:'Не удалось выполнить действие. Повторите попытку.'},
- en: {new:'New tab',close:'Close tab',back:'Back',forward:'Forward',reload:'Reload',address:'Address or search',query:'Search DuckDuckGo or enter a website',submit:'Go',quick:'Quick access',theme:'Theme',system:'System',light:'Light',dark:'Dark',language:'Переключить на русский',invalid:'Check the address. HTTP and HTTPS websites are supported.',blocked:'External address blocked.',download:'File downloads are disabled in this version.',popup:'New window blocked.',network:'Page could not load. Check the address and connection, then reload.',operation:'The action failed. Try again.'}
+ ru: {new:'Новая вкладка',close:'Закрыть вкладку',back:'Назад',forward:'Вперёд',reload:'Обновить',address:'Адрес или поисковый запрос',query:'Поиск в DuckDuckGo или адрес сайта',submit:'Перейти',quick:'Быстрый доступ',theme:'Тема',system:'Системная',light:'Светлая',dark:'Тёмная',language:'Switch to English',invalid:'Проверьте адрес. Доступны сайты HTTP и HTTPS, без логина и пароля в адресе.',blocked:'Открытие внешнего адреса заблокировано.',download:'Загрузки файлов отключены в этой версии.',popup:'Новое окно заблокировано.',network:'Не удалось загрузить страницу. Проверьте адрес и соединение, затем обновите вкладку.',operation:'Не удалось выполнить действие. Повторите попытку.'},
+ en: {new:'New tab',close:'Close tab',back:'Back',forward:'Forward',reload:'Reload',address:'Address or search',query:'Search DuckDuckGo or enter a website',submit:'Go',quick:'Quick access',theme:'Theme',system:'System',light:'Light',dark:'Dark',language:'Переключить на русский',invalid:'Check the address. HTTP and HTTPS websites without a login in the address are supported.',blocked:'External address blocked.',download:'File downloads are disabled in this version.',popup:'New window blocked.',network:'Page could not load. Check the address and connection, then reload.',operation:'The action failed. Try again.'}
 };
 Object.assign(strings.ru,{history:'История',bookmarks:'Закладки',bookmark:'Добавить в закладки',library:'Библиотека',dismiss:'Закрыть панель',remove:'Удалить запись',empty:'Записей пока нет',prevPage:'Предыдущая страница',nextPage:'Следующая страница'});
 Object.assign(strings.en,{history:'History',bookmarks:'Bookmarks',bookmark:'Add bookmark',library:'Library',dismiss:'Close panel',remove:'Remove entry',empty:'No entries yet',prevPage:'Previous page',nextPage:'Next page'});
@@ -154,14 +154,14 @@ function drawLibrary(data,l,settings,startup,downloads) {
 Object.assign(strings.ru,{pin:'Закрепить вкладку',unpin:'Открепить вкладку',pinned:'Закреплена'});
 Object.assign(strings.en,{pin:'Pin tab',unpin:'Unpin tab',pinned:'Pinned'});
 byId('pin').onclick=()=>send('togglePin');
-let active, dirty = false;
+let active, dirty = false, submitted = null;
 const address = byId('address');
 address.oninput = () => { dirty = true; };
 address.onblur = () => { dirty = false; if (address.dataset.url !== undefined) address.value = address.dataset.url; };
 window.focusAddress = () => { address.focus(); address.select(); };
 for (const id of ['new','back','forward','reload','theme','language']) byId(id).onclick = () => send(id);
 for (const [form, field] of [['bar','address'],['searchbar','query']]) {
- byId(form).onsubmit = e => { e.preventDefault(); const value = byId(field).value; dirty = false; send('navigate',{value}); };
+ byId(form).onsubmit = e => { e.preventDefault(); const value = byId(field).value; dirty = false; submitted = value; send('navigate',{value}); };
 }
 for (const link of document.querySelectorAll('[data-url]')) link.onclick = () => send('navigate',{value:link.dataset.url});
 function label(el, text) { el.title = text; el.setAttribute('aria-label', text); }
@@ -176,8 +176,9 @@ window.render = ({tabs,prefs,home,library,settings,startup,downloads,groupsOpen,
  renderDashboard({tabs,visible:!byId('home').hidden,language:prefs.language,l,byId,send});
  drawLibrary(library,l,settings,startup,downloads);byId('bookmark').disabled=!t.url;
  for(const id of ['library','bookmark','dismiss','nextPage','prevPage']) label(byId(id),l[id]);
- if (active !== t.id) { dirty = false; byId('query').value = ''; }
+ if (active !== t.id) { dirty = false; submitted = null; byId('query').value = ''; }
  active = t.id; address.dataset.url = t.url;
+ if (t.error === 'invalid' && submitted !== null) { address.value = submitted; dirty = true; submitted = null; }
  if (!dirty) address.value = t.url;
  for (const id of ['new','back','forward','reload','language','submit']) label(byId(id),l[id]);
  if (settings) for (const button of palettes) {

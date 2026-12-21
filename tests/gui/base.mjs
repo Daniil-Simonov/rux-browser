@@ -155,6 +155,21 @@ test('base browser', { concurrency: 3 }, async t => {
       await language();
       assert.equal(await js('groupName.value'), 'Draft');
     }),
+
+    scenario('the address bar opens local servers and keeps rejected text', async (rux, web) => {
+      const submit = text => rux.shell.eval(`address.focus();address.value=${JSON.stringify(text)};address.dispatchEvent(new Event('input'));bar.requestSubmit()`);
+      const port = new URL(web.url).port;
+      for (const host of ['127.0.0.1', 'localhost']) {
+        await submit(`${host}:${port}/one`);
+        await rux.wait(t => t.url === `http://${host}:${port}/one` && t.title === 'QA one', host);
+      }
+      await submit('name:secret@example.com');
+      await rux.wait(t => t.error === 'invalid', 'rejected');
+      assert.equal(await rux.shell.eval('address.value'), 'name:secret@example.com');
+      await submit(`${web.url}/two`);
+      await rux.wait(t => t.title === 'QA two' && !t.error, 'corrected');
+      assert.equal(await rux.shell.eval('address.value'), web.url + '/two');
+    }),
     // Next scenario
   ]);
 });

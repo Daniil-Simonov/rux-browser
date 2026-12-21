@@ -1,5 +1,5 @@
 use serde::{Deserialize, Serialize};
-use url::Url;
+use url::{Host, Url};
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum Search {
@@ -40,37 +40,88 @@ pub fn allowed(address: &str) -> bool {
     })
 }
 
+/// Schemes that are an address even though Rux never opens them.
+/// Reporting them keeps local paths and scripts away from the search engine.
+const FOREIGN: [&str; 10] = [
+    "about",
+    "blob",
+    "chrome",
+    "data",
+    "edge",
+    "file",
+    "javascript",
+    "mailto",
+    "vbscript",
+    "view-source",
+];
+
+/// Opens addresses and turns everything else into a search.
 pub fn resolve(input: &str, engine: Search) -> Result<Url, AddressError> {
     let value = input.trim();
     if value.is_empty() {
         return Err(AddressError::Empty);
     }
-    if value.len() > 8192 || value.chars().any(char::is_control) || value.contains('\\') {
+    if value.len() > 8192 || value.chars().any(char::is_control) {
         return Err(AddressError::Invalid);
     }
     let lower = value.to_ascii_lowercase();
-    let explicit = lower.starts_with("https:") || lower.starts_with("http:");
-    let authority = value.split(['/', '?', '#']).next().unwrap_or_default();
-    let host = authority.split(':').next().unwrap_or_default();
-    let host_like = !value.chars().any(char::is_whitespace)
-        && (host.contains('.')
-            || host.eq_ignore_ascii_case("localhost")
-            || authority.starts_with('['));
-    if explicit || host_like {
-        let candidate = if explicit {
-            value.to_owned()
-        } else {
-            format!("https://{value}")
-        };
-        let url = Url::parse(&candidate).map_err(|_| AddressError::Invalid)?;
-        return allowed(url.as_str())
-            .then_some(url)
+    if lower.starts_with("https:") || lower.starts_with("http:") {
+        return Url::parse(value)
+            .ok()
+            .filter(|url| allowed(url.as_str()))
             .ok_or(AddressError::Invalid);
     }
-    if Url::parse(value).is_ok() || value.starts_with("//") {
+    let bytes = value.as_bytes();
+    let drive =
+        bytes.len() > 2 && bytes[0].is_ascii_alphabetic() && matches!(&bytes[1..3], b":\\" | b":/");
+    let scheme = lower.split(':').next().unwrap_or_default();
+    if drive
+        || value.starts_with("//")
+        || value.starts_with("\\\\")
+        || (scheme.len() < lower.len() && FOREIGN.contains(&scheme))
+    {
         return Err(AddressError::Scheme);
     }
+    if !value.chars().any(char::is_whitespace) {
+        if value[scheme.len()..].starts_with("://") && Url::parse(value).is_ok() {
+            return Err(AddressError::Scheme);
+        }
+        let authority = value.split(['/', '?', '#']).next().unwrap_or_default();
+        if let Some((login, _)) = authority.rsplit_once('@') {
+            // Never send something that looks like a password to a search engine.
+            if login.contains(':') {
+                return Err(AddressError::Invalid);
+            }
+        } else if let Some(url) = host_address(value, authority) {
+            return Ok(url);
+        }
+    }
     Url::parse_with_params(engine.endpoint(), &[("q", value)]).map_err(|_| AddressError::Invalid)
+}
+
+fn host_address(value: &str, authority: &str) -> Option<Url> {
+    let name = authority.split(':').next().unwrap_or_default();
+    if value.contains('\\')
+        || !(name.contains('.')
+            || name.eq_ignore_ascii_case("localhost")
+            || authority.starts_with('['))
+    {
+        return None;
+    }
+    let url = Url::parse(&format!("https://{value}")).ok()?;
+    let local = match url.host()? {
+        // "3.14" is a number, not the address 3.0.0.14.
+        Host::Ipv4(_) if name.matches('.').count() != 3 => return None,
+        Host::Ipv4(_) | Host::Ipv6(_) => true,
+        Host::Domain(host) => host == "localhost" || host.ends_with(".localhost"),
+    };
+    // Development servers and routers rarely have a certificate.
+    let url = if local {
+        Url::parse(&format!("http://{value}")).ok()?
+    } else {
+        url
+    };
+    allowed(url.as_str()).then_some(url)
 }
 
 #[cfg(test)]
@@ -80,8 +131,21 @@ mod tests {
     fn address_and_port() {
         for (input, expected) in [
             ("example.org", "https://example.org/"),
-            ("localhost:8080/a", "https://localhost:8080/a"),
-            ("[::1]:8000", "https://[::1]:8000/"),
+            ("localhost:8080/a", "http://localhost:8080/a"),
+            ("[::1]:8000", "http://[::1]:8000/"),
+            (
+                "localhost:3000/?u=http://a.org",
+                "http://localhost:3000/?u=http://a.org",
+            ),
+            ("localhost:443", "http://localhost:443/"),
+            ("192.168.0.1", "http://192.168.0.1/"),
+            ("app.localhost:3000", "http://app.localhost:3000/"),
+            ("https://localhost/", "https://localhost/"),
+            (
+                "example.org:8443/a?b=c:d",
+                "https://example.org:8443/a?b=c:d",
+            ),
+            ("пример.рф", "https://xn--e1afmkfd.xn--p1ai/"),
             (" HTTP://Example.org ", "http://example.org/"),
         ] {
             assert_eq!(
@@ -101,6 +165,27 @@ mod tests {
     }
 
     #[test]
+    fn text_with_address_characters_is_a_search() {
+        for value in [
+            "site:example.com rust",
+            "site:example.com",
+            "rust: ошибка",
+            "user@mail.com",
+            r"a\b",
+            r"путь C:\Windows",
+            "1+1=2.5",
+            "3.14",
+            "что такое 3.14?",
+            "std::fs",
+            "C++",
+        ] {
+            let url = resolve(value, Search::Bing).unwrap_or_else(|e| panic!("{value}: {e:?}"));
+            assert_eq!(url.host_str(), Some("www.bing.com"), "{value}");
+            assert_eq!(url.query_pairs().next().unwrap().1, value);
+        }
+    }
+
+    #[test]
     fn blocks_local_schemes_and_credentials() {
         for address in [
             "file:///C:/Windows",
@@ -108,6 +193,14 @@ mod tests {
             "data:text/html,test",
             "mailto:a@b",
             "https://name:secret@example.com",
+            "name:secret@example.com",
+            "name:secret@example.com/path",
+            "ftp://example.com/",
+            "FILE:///C:/a b.txt",
+            r"\\server\share",
+            "//example.com",
+            "C:/file",
+            "https://",
             "C:\\file",
             "about:blank",
             "",
