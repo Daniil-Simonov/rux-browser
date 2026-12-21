@@ -108,6 +108,17 @@ Object.assign(strings.ru,{crashed:'Страница перестала рабо�
 Object.assign(strings.en,{crashed:'The page stopped working. Press Reload to open it again.'});
 Object.assign(strings.ru,{session:'Список прошлых вкладок повреждён и не открыт. Копия сохранена в папке RuxData, файл session-damaged.'});
 Object.assign(strings.en,{session:'The previous tab list is damaged and was not opened. A copy is kept in RuxData as session-damaged.'});
+Object.assign(strings.ru,{clear:'Очистить историю',clearConfirm:'Удалить все записи? Нажмите ещё раз',clearHint:'Удаляет записи истории Rux. Закладки, cookies и вход на сайты останутся.'});
+Object.assign(strings.en,{clear:'Clear history',clearConfirm:'Delete all entries? Press again',clearHint:'Deletes Rux history entries. Bookmarks, cookies and sign-ins stay.'});
+// The first press asks, the second one deletes. Leaving the button takes the question back.
+const clear = byId('clearHistory');
+function askClear(ask) {
+ clear.toggleAttribute('data-confirm',ask);
+ const l=strings[document.documentElement.lang];
+ clear.textContent=ask?l.clearConfirm:l.clear;
+}
+clear.onclick=()=>{ if(clear.hasAttribute('data-confirm')) {askClear(false);send('clearHistory');} else askClear(true); };
+clear.onblur=()=>askClear(false);
 let currentList = null;
 const openList = (list,page=0) => send('library',{list,page});
 for(const list of ['history','bookmarks']) byId(list).onclick=()=>openList(list);
@@ -132,6 +143,9 @@ function drawLibrary(data,l,settings,startup,downloads) {
  for(const list of ['history','bookmarks']) {
    byId(list).textContent=l[list]; byId(list).setAttribute('aria-pressed',String(list===data?.list));
  }
+ const erasable=data?.list==='history' && data.rows.length>0;
+ clear.hidden=!erasable;clear.title=l.clearHint;
+ askClear(erasable && clear.hasAttribute('data-confirm'));
  if(!data) return;
  const fragment=document.createDocumentFragment();
  for(const entry of data.rows){

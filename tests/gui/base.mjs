@@ -203,6 +203,16 @@ test('base browser', { concurrency: 3 }, async t => {
       await rux.shell.click('#bookmark');
       const rows = async count => until(async () => (await rux.state()).library?.rows.length === count, count + ' rows');
       await rows(1);
+      await rux.shell.click('#library');
+      await until(() => rux.shell.eval('!clearHistory.hidden'), 'clear button');
+      await rux.shell.click('#clearHistory');
+      await sleep(200);
+      await rux.shell.click('#deskTitle');
+      await rux.shell.click('#clearHistory');
+      await sleep(200);
+      assert.equal(visits().length, 4, 'one press only asks');
+      await rux.shell.click('#bookmarks');
+      await rows(1);
       const openBookmarks = async () => {
         await rux.shell.click('#library');
         await until(() => rux.shell.eval('!desk.hidden'), 'library');
@@ -227,6 +237,12 @@ test('base browser', { concurrency: 3 }, async t => {
       await rows(1);
       await rux.shell.click('#rows .entry button:last-child');
       await rows(0);
+      await rux.shell.click('#history');
+      await until(() => rux.shell.eval('!clearHistory.hidden'), 'clear button again');
+      await rux.shell.click('#clearHistory');
+      await rux.shell.click('#clearHistory');
+      await rows(0);
+      assert.deepEqual([visits(), await rux.shell.eval('clearHistory.hidden')], [[], true]);
     }),
 
     scenario('user links open tabs and script windows stay blocked', async (rux, web) => {

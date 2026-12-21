@@ -396,6 +396,14 @@ impl App {
                     self.panel = Some(Panel::Library(Collection::Bookmarks, 0));
                 }
             }
+            Command::ClearHistory => {
+                if matches!(self.panel, Some(Panel::Library(Collection::History, _))) {
+                    self.profile.clear_history()?;
+                    self.untitled = None;
+                    self.in_page = None;
+                    self.panel = Some(Panel::Library(Collection::History, 0));
+                }
+            }
             Command::RemoveEntry { id } => {
                 if let Some(Panel::Library(list, page)) = self.panel {
                     self.profile.remove(list, id)?;

@@ -205,6 +205,11 @@ impl Profile {
         Ok(())
     }
 
+    pub fn clear_history(&self) -> Result<()> {
+        self.db.execute("DELETE FROM visits", [])?;
+        Ok(())
+    }
+
     pub fn remove(&self, list: Collection, id: i64) -> Result<()> {
         let sql = match list {
             Collection::History => "DELETE FROM visits WHERE id=?1",
@@ -319,6 +324,10 @@ mod tests {
             let rows = p.entries(list, 0).unwrap();
             assert_eq!(rows.len(), 1);
             assert_eq!(rows[0].title, "second");
+            if list == Collection::Bookmarks {
+                p.clear_history().unwrap();
+                assert!(p.entries(Collection::History, 0).unwrap().is_empty());
+            }
             p.remove(list, rows[0].id).unwrap();
             assert_eq!(p.entries(list, 0).unwrap().len(), rows.len() - 1);
         }

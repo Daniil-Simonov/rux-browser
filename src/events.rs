@@ -28,6 +28,7 @@ pub enum Command {
         list: crate::storage::Collection,
         page: u32,
     },
+    ClearHistory,
     RemoveEntry {
         id: i64,
     },
