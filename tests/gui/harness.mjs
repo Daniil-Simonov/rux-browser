@@ -182,7 +182,7 @@ export async function site() {
     const path = request.url;
     hits.set(path, (hits.get(path) ?? 0) + 1);
     if (path === '/small' || path === '/slow') {
-      const blocks = path === '/small' ? 1 : 200;
+      const blocks = path === '/small' ? 1 : 100;
       response.writeHead(200, { 'Content-Type': 'application/octet-stream', 'Content-Length': blocks * 4096, 'Content-Disposition': 'attachment; filename="rux-test.txt"' });
       for (let i = 0; i < blocks && !response.destroyed; i++) { response.write('Rux!'.repeat(1024)); if (blocks > 1) await sleep(100); }
       return response.end();

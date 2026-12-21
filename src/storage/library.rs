@@ -130,6 +130,16 @@ impl Profile {
         Ok(())
     }
 
+    /// Moves the latest visit to a new address. False when it is a different page by now.
+    pub fn move_latest(&self, from: &str, to: &str, title: &str) -> Result<bool> {
+        Ok(navigation::allowed(to)
+            && self.db.execute(
+                "UPDATE visits SET url=?2,title=?3,created=unixepoch()
+                WHERE id=(SELECT max(id) FROM visits) AND url=?1",
+                params![from, to, title],
+            )? > 0)
+    }
+
     /// The last known title of an address, for tabs that are not loaded yet.
     pub fn title(&self, url: &str) -> Result<Option<String>> {
         self.db
@@ -250,6 +260,12 @@ mod tests {
             .map(|e| e.title)
             .collect();
         assert_eq!(titles, ["late", "B", "A"]);
+        let moved = |from, to| p.move_latest(from, to, "late").unwrap();
+        assert!(!moved("https://b.org/", "https://c.org/"));
+        assert!(!moved("https://a.org/", "file:///C:/test"));
+        assert!(moved("https://a.org/", "https://c.org/"));
+        assert!(moved("https://c.org/", "https://a.org/"));
+        assert_eq!(p.entries(Collection::History, 0).unwrap().len(), 3);
         let title = |url| p.title(url).unwrap();
         assert_eq!(title("https://a.org/").as_deref(), Some("late"));
         assert_eq!(title("https://unknown.org/"), None);

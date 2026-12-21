@@ -109,7 +109,7 @@ test('base browser', { concurrency: 3 }, async t => {
       assert.equal(rux.exit, undefined, 'Cancel keeps the window');
       await until(async () => (await item()).state === 'completed', 'completed', 40000);
       assert.equal(files().length, 1);
-      assert.equal(files()[0].length, 200 * 4096);
+      assert.equal(files()[0].length, 100 * 4096);
       // The hidden page goes away with its last transfer.
       await until(async () => (await rux.targets('Web')).every(t => t.url !== web.url + '/two'), 'page released');
 
@@ -190,11 +190,14 @@ test('base browser', { concurrency: 3 }, async t => {
       for (let i = 0; i < 2; i++) { await rux.shell.click('#reload'); await sleep(500); }
       await page.eval(`history.pushState({},'','/spa');document.title='SPA'`, true);
       await rux.wait(t => t.url.endsWith('/spa') && t.title === 'SPA', 'in-page address');
+      await sleep(2100);
+      for (let i = 1; i <= 5; i++) { await page.eval(`history.replaceState({},'','/map${i}')`); await sleep(100); }
+      await rux.wait(t => t.url.endsWith('/map5'), 'address rewritten');
       await page.eval(`location.hash='part'`, true);
       await rux.wait(t => t.url.endsWith('#part'), 'anchor');
       await rux.open(web.url + '/two', 'QA two');
-      const expected = [['/one', 'QA one'], ['/spa', 'SPA'], ['/two', 'QA two']];
-      await until(() => visits().length >= 3, 'visits');
+      const expected = [['/one', 'QA one'], ['/spa', 'SPA'], ['/map5', 'SPA'], ['/two', 'QA two']];
+      await until(() => visits().length >= 4, 'visits');
       assert.deepEqual(visits(), expected);
 
       await rux.shell.click('#bookmark');
@@ -210,9 +213,9 @@ test('base browser', { concurrency: 3 }, async t => {
       await sleep(300);
       assert.deepEqual(visits(), expected, 'restoring a tab is not a visit');
       await rux.shell.click('#library');
-      await rows(3);
+      await rows(4);
       await rux.shell.click('#rows .entry button:last-child');
-      await rows(2);
+      await rows(3);
       await rux.shell.click('#bookmarks');
       await rows(1);
       await rux.send('new');

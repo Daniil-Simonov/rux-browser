@@ -69,6 +69,7 @@ pub fn run() -> Result<()> {
         epoch: 0,
         engine_failure: None,
         untitled: None,
+        in_page: None,
         shell_failures: Vec::new(),
     };
     app.layout()?;
@@ -135,6 +136,7 @@ struct App {
     engine_failure: Option<Instant>,
     /// A visit inside a loaded page that still waits for its title.
     untitled: Option<(Id, String)>,
+    in_page: Option<(Id, Instant)>,
     shell_failures: Vec<Instant>,
 }
 
@@ -214,7 +216,14 @@ impl App {
                     // An anchor inside the same page is not a separate visit.
                     let page = |address: &str| address.split('#').next().map(str::to_owned);
                     if page(&url) != page(&tab.url) {
-                        self.profile.record(Collection::History, &url, &tab.title)?;
+                        // Maps and similar pages rewrite the address while the user moves around.
+                        // A quick series of changes stays one visit with the last address.
+                        let series = self.in_page.replace((id, Instant::now())).is_some_and(
+                            |(tab, last)| tab == id && last.elapsed() < Duration::from_secs(2),
+                        );
+                        if !series || !self.profile.move_latest(&tab.url, &url, &tab.title)? {
+                            self.profile.record(Collection::History, &url, &tab.title)?;
+                        }
                         self.untitled = Some((id, url));
                     }
                 }
