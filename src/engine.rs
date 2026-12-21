@@ -131,7 +131,12 @@ pub fn page(
                     } else {
                         let mut status = COREWEBVIEW2_WEB_ERROR_STATUS::default();
                         args.WebErrorStatus(&mut status)?;
-                        if status != COREWEBVIEW2_WEB_ERROR_STATUS_OPERATION_CANCELED {
+                        // "Not found" and similar answers come with the site's own page.
+                        let mut http = 0;
+                        args.cast::<ICoreWebView2NavigationCompletedEventArgs2>()?
+                            .HttpStatusCode(&mut http)?;
+                        if status != COREWEBVIEW2_WEB_ERROR_STATUS_OPERATION_CANCELED && http < 400
+                        {
                             post(&complete, Event::Status(id, Some("network")));
                         }
                     }

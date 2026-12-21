@@ -170,6 +170,16 @@ test('base browser', { concurrency: 3 }, async t => {
       await rux.wait(t => t.title === 'QA two' && !t.error, 'corrected');
       assert.equal(await rux.shell.eval('address.value'), web.url + '/two');
     }),
+
+    scenario('an error page of the site is not a network failure', async (rux, web) => {
+      await rux.open(web.url + '/missing', 'QA missing');
+      await sleep(500);
+      assert.equal((await rux.tab()).error, null);
+      await rux.send('navigate', { value: 'http://127.0.0.1:9/closed' });
+      await rux.wait(t => t.error === 'network' && t.url.endsWith('/closed'), 'refused');
+      await rux.shell.click('#back');
+      await rux.wait(t => t.title === 'QA missing' && !t.error, 'back');
+    }),
     // Next scenario
   ]);
 });
