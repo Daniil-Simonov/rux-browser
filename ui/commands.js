@@ -1,7 +1,7 @@
 const labels = {
-  ru:{go:'Открыть', next:'Следующая вкладка', prev:'Предыдущая вкладка',groups:'Группы вкладок',query:'Найти действие или вкладку',empty:'Совпадений нет',
+  ru:{translate:'Перевести страницу',reopen:'Вернуть закрытую вкладку',pip:'Видео поверх окон',full:'Во весь экран',zoomIn:'Увеличить страницу',zoomOut:'Уменьшить страницу',zoomReset:'Масштаб 100%',go:'Открыть', next:'Следующая вкладка', prev:'Предыдущая вкладка',groups:'Группы вкладок',query:'Найти действие или вкладку',empty:'Совпадений нет',
       tab:'Вкладка',help:'↑ ↓  Выбор    Enter  Открыть    Esc  Закрыть'},
-  en:{go:'Open',next:'Next tab',prev:'Previous tab',groups:'Tab groups',query:'Find an action or tab',empty:'No matches',
+  en:{translate:'Translate page',reopen:'Reopen closed tab',pip:'Video above windows',full:'Full screen',zoomIn:'Zoom in',zoomOut:'Zoom out',zoomReset:'Zoom 100%',go:'Open',next:'Next tab',prev:'Previous tab',groups:'Tab groups',query:'Find an action or tab',empty:'No matches',
       tab:'Tab',help:'↑ ↓  Select    Enter  Open    Esc  Close'}
 };
 
@@ -17,6 +17,13 @@ export function commandList(tabs,l,language) {
     {title:l.history,op:'library',args:{list:'history',page:0},hint:'Ctrl+H'},
     {title:l.downloads,op:'downloads',hint:'Ctrl+J'},
     {title:l.settings,op:'settings',hint:'Rux Themes'},
+    {title:words.translate,op:'translate'},
+    {title:words.reopen,op:'reopen',hint:'Ctrl+Shift+T'},
+    {title:words.pip,op:'pip',hint:'Ctrl+Shift+X'},
+    {title:words.full,op:'fullscreen',hint:'F11'},
+    {title:words.zoomIn,op:'zoom',args:{step:1},hint:'Ctrl++'},
+    {title:words.zoomOut,op:'zoom',args:{step:-1},hint:'Ctrl+−'},
+    {title:words.zoomReset,op:'zoom',args:{step:0},hint:'Ctrl+0'},
     {title:words.next,op:'next',hint:'Ctrl+Tab'},
     {title:words.prev,op:'previous',hint:'Ctrl+Shift+Tab'},
     {title:tabs.items.find(t=>t.id===tabs.active)?.pinned?l.unpin:l.pin,op:'togglePin',hint:'Ctrl+Shift+P'},
@@ -58,7 +65,7 @@ export function selectionIndex(rows, current) {
   if (!current) return rows.length ? 0 : -1;
   return rows.findIndex(row => row.op===current.op &&
     row.args?.id===current.args?.id && row.args?.list===current.args?.list &&
-    row.args?.theme===current.args?.theme && row.args?.value===current.args?.value && row.source===current.source);
+    row.args?.theme===current.args?.theme && row.args?.value===current.args?.value && row.args?.step===current.args?.step && row.source===current.source);
 }
 
 export function addressAction(query, language) {

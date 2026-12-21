@@ -1,0 +1,43 @@
+:root { --row:40px; --tools:50px; --side:220px; --head:calc(var(--row) + var(--tools)); --r:8px }
+:root[data-compact] { --row:34px; --tools:42px }
+:root[data-left] { --head:var(--tools) }
+[data-off] { display:none!important }
+[data-compact] .tab button:first-child { height:29px }
+[data-compact] #bar { height:30px }
+
+:is(#bar,#searchbar,.icon,.go,.links button,.tile,.chip,.transfer,.transfer button,#dashboard button,#options select,.deskNav button,.paging button,.entry button,.editActions button,textarea,#commandQuery,#palettes button,.groupRow :is(button,input,select)) { border-radius:var(--r) }
+.tab { border-radius:var(--r) var(--r) 0 0 }
+
+[data-font=rounded] body { font-family:"Segoe UI Variable Display","Trebuchet MS","Segoe UI",sans-serif }
+[data-font=serif] body { font-family:Georgia,"Times New Roman",serif }
+[data-font=mono] body { font-family:"Cascadia Mono",Consolas,monospace }
+
+[data-backdrop=plain] #home { background-image:none }
+[data-backdrop=grid] #home { background-image:linear-gradient(var(--line) 1px,transparent 1px),linear-gradient(90deg,var(--line) 1px,transparent 1px); background-size:32px 32px }
+[data-backdrop=lines] #home { background-image:repeating-linear-gradient(135deg,var(--line) 0 1px,transparent 1px 14px); background-size:auto }
+[data-backdrop=glow] #home { background-image:radial-gradient(circle at 20% 15%,color-mix(in srgb,var(--accent) 45%,transparent),transparent 45%),radial-gradient(circle at 85% 80%,color-mix(in srgb,var(--focus) 40%,transparent),transparent 50%); background-size:auto }
+
+[data-left] body { padding-left:var(--side) }
+[data-left] .strip { position:fixed; inset:0 auto 0 0; width:var(--side); height:auto; padding:6px; gap:2px; flex-wrap:wrap; align-content:flex-start; border-right:1px solid var(--line) }
+[data-left] .strip .small { margin:0 4px }
+[data-left] #tabs { order:1; flex:0 0 100%; flex-direction:column; height:calc(100vh - 52px); margin-top:6px; overflow:hidden auto }
+[data-left] .tab { width:100%; max-width:none; flex:none; border-radius:var(--r) }
+[data-left] .chip { align-self:stretch; max-width:none }
+
+#startTitle { font-weight:inherit }
+#home h1 { overflow-wrap:anywhere }
+.links { flex-wrap:wrap }
+.links button { flex:1 1 180px; overflow:hidden; white-space:nowrap }
+.links .tile { background:var(--hover); color:var(--ink); flex:none }
+#translate b { font:600 14px "Segoe UI",sans-serif }
+#update { background:var(--accent); color:var(--on-accent,#182114); border-radius:var(--r); padding:7px 11px; font-size:13px; font-weight:600; white-space:nowrap; margin-left:4px }
+#custom h2 { margin-top:34px; font-size:16px; color:var(--ink) }
+#custom p { color:var(--muted); margin:8px 0 }
+#custom input[type=range] { max-width:220px; flex:1 }
+#custom input[type=text] { flex:0 1 260px; border:1px solid var(--line); background:var(--surface); color:var(--on-panel,var(--ink)); border-radius:var(--r); padding:8px }
+#custom label > output { margin-left:auto; color:var(--muted) }
+#presets { display:flex; flex-wrap:wrap; gap:8px; margin:10px 0 }
+#presets button { border:1px solid var(--line); border-radius:var(--r); padding:8px 12px; display:flex; gap:8px; align-items:center }
+#presets i { width:16px; height:16px; border-radius:50%; border:1px solid var(--line) }
+#custom [data-confirm] { color:var(--warn) }
+:is([data-custom],[data-left]) .tab.active { background:var(--hover); box-shadow:inset 0 -2px var(--focus) }

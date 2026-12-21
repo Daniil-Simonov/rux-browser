@@ -1,15 +1,19 @@
 [package]
 name = "rux-browser"
-version = "0.4.0-dev"
+version = "0.4.0"
 edition = "2024"
 rust-version = "1.92"
 description = "Браузер Rux для Windows"
+
+[features]
+# Takes the update address from the environment. Only for tests, never for a release.
+update-test = []
 
 [dependencies]
 tao = "0.38"
 wry = { version = "0.58.2", default-features = false }
 webview2-com = "0.39"
-windows = { version = "0.62", features = ["Win32_UI_Input_KeyboardAndMouse", "Win32_Foundation", "Win32_UI_WindowsAndMessaging"] }
+windows = { version = "0.62", features = ["Win32_UI_Input_KeyboardAndMouse", "Win32_Foundation", "Win32_UI_WindowsAndMessaging", "Win32_Networking_WinHttp", "Win32_Security_Cryptography"] }
 url = "2.5"
 rusqlite = { version = "0.44", features = ["bundled"] }
 serde = { version = "1", features = ["derive"] }

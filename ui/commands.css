@@ -2,7 +2,7 @@
 #commands .mark { margin:0 }
 #commandPanel {
   width:min(660px,100%); margin:auto; padding:12px 20px;
-  height:calc(100vh - 90px); display:flex; flex-direction:column; gap:10px;
+  height:calc(100vh - var(--head)); display:flex; flex-direction:column; gap:10px;
 }
 .commandHead { display:flex; justify-content:space-between; align-items:center }
 .commandHead h2 { font-size:18px; margin:0; color:var(--ink) }

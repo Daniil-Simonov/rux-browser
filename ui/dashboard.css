@@ -1,4 +1,4 @@
-#home { height:calc(100vh - 90px); min-height:0; overflow:auto; align-items:safe center; padding-bottom:6vh }
+#home { height:calc(100vh - var(--head)); min-height:0; overflow:auto; align-items:safe center; padding-bottom:6vh }
 #home .start { min-width:0 }
 .dashActions { display:grid; grid-template-columns:repeat(4,1fr); gap:8px }
 #dashboard button {

@@ -19,6 +19,11 @@ pub struct Tab {
     pub back: bool,
     pub forward: bool,
     pub error: Option<&'static str>,
+    pub audio: bool,
+    pub muted: bool,
+    pub sleeping: bool,
+    /// Page zoom in percent. Zero until the engine reports a change.
+    pub zoom: u16,
 }
 
 #[derive(Serialize, Default)]

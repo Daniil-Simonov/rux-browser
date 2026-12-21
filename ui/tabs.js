@@ -4,6 +4,7 @@ const labels = {
    heading:'Группы вкладок', name:'Название группы', color:'Цвет группы',
    colors:['Зелёный','Синий','Янтарный','Розовый','Фиолетовый'],
    create:'Создать', edit:'Изменить', remove:'Разгруппировать', move:'Переместить вкладки',
+   mute:'Выключить звук вкладки', unmute:'Включить звук вкладки',
    none:'Без группы', expand:'Развернуть', collapse:'Свернуть', limit:'Достигнут предел в 64 группы.',
    hint:'Новая группа получит активную вкладку. При разгруппировке все страницы останутся открыты.',
    locked:'Закреплённые вкладки остаются отдельно. Новая группа будет пустой.'
@@ -12,6 +13,7 @@ const labels = {
    heading:'Tab groups', name:'Group name', color:'Group color',
    colors:['Green','Blue','Amber','Rose','Violet'],
    create:'Create', edit:'Edit', remove:'Ungroup', move:'Move tabs',
+   mute:'Mute tab', unmute:'Unmute tab',
    none:'No group', expand:'Expand', collapse:'Collapse', limit:'Limit of 64 groups reached.',
    hint:'New groups include the active tab. Ungrouping keeps all pages open.',
    locked:'Pinned tabs stay separate. The new group will be empty.'
@@ -125,7 +127,7 @@ export function renderTabs(context) {
  byId('groupPanel').hidden = !groupsOpen;
  if (groupsOpen) drawPanel(context, words, dispatch);
  else { lastPanel = ''; editing = null; dirty = false; }
- const key = JSON.stringify([language,tabs.groups,tabs.active,tabs.items.map(t=>[t.id,t.title,t.url,t.pinned,t.group])]);
+ const key = JSON.stringify([language,tabs.groups,tabs.active,tabs.items.map(t=>[t.id,t.title,t.url,t.pinned,t.group,t.audio,t.muted,t.sleeping])]);
  if (key === lastStrip) return;
  lastStrip = key;
  const strip = byId('tabs');
@@ -154,7 +156,17 @@ export function renderTabs(context) {
    label(select,(t.pinned?l.pinned+' · ':group?group.name+' · ':'')+select.textContent);
    const close = button('×', () => send('close',{id:t.id}));
    label(close,l.close);
-   box.append(select,close);
+   box.classList.toggle('sleeping',t.sleeping);
+   // The wheel button closes a tab, as in other browsers.
+   box.onauxclick = e => { if (e.button === 1) { e.preventDefault(); send('close',{id:t.id}); } };
+   box.append(select);
+   if (t.audio || t.muted) {
+     const sound = button(t.muted?'🔇':'🔊', () => send('mute',{id:t.id}));
+     sound.className = 'sound';
+     label(sound,t.muted?words.unmute:words.mute);
+     box.append(sound);
+   }
+   box.append(close);
    fragment.append(box);
  }
  strip.replaceChildren(fragment);

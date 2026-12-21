@@ -1,14 +1,18 @@
 use crate::{
     events::{Command, Event, Proxy, post},
     navigation,
+    storage::Language,
     tabs::Id,
 };
-use std::error::Error;
+use std::{cell::Cell, error::Error, rc::Rc};
 use tao::window::Window;
 use webview2_com::{Microsoft::Web::WebView2::Win32::*, *};
 use windows::{
-    Win32::UI::Input::KeyboardAndMouse::{GetKeyState, VK_CONTROL, VK_MENU, VK_SHIFT},
-    core::{BOOL, Interface},
+    Win32::UI::{
+        Input::KeyboardAndMouse::{GetKeyState, VK_CONTROL, VK_MENU, VK_SHIFT},
+        WindowsAndMessaging::{HWND_TOP, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SetWindowPos},
+    },
+    core::{BOOL, HSTRING, Interface, w},
 };
 use wry::{
     NewWindowResponse, PermissionResponse, Rect, WebContext, WebView, WebViewBuilder,
@@ -35,6 +39,7 @@ pub fn page(
     proxy: &Proxy,
     bounds: Rect,
     epoch: u64,
+    locale: &Rc<Cell<Language>>,
 ) -> Result<WebView> {
     let title = proxy.clone();
     let nav = proxy.clone();
@@ -65,6 +70,7 @@ pub fn page(
     let history = proxy.clone();
     let complete = proxy.clone();
     let external = proxy.clone();
+    let (audio, video, zoomed) = (proxy.clone(), proxy.clone(), proxy.clone());
     // COM objects are created, configured and dropped on the Tao UI thread.
     // Handlers retain only the event proxy and an immutable tab id.
     unsafe {
@@ -72,10 +78,45 @@ pub fn page(
         let settings = core.Settings()?;
         settings.SetIsWebMessageEnabled(false)?;
         settings.SetAreHostObjectsAllowed(false)?;
-        settings
-            .cast::<ICoreWebView2Settings4>()?
-            .SetIsPasswordAutosaveEnabled(false)?;
+        settings.SetAreDefaultContextMenusEnabled(true)?;
+        settings.SetIsZoomControlEnabled(true)?;
         let mut token = 0;
+        core.cast::<ICoreWebView2_8>()?
+            .add_IsDocumentPlayingAudioChanged(
+                &IsDocumentPlayingAudioChangedEventHandler::create(Box::new(move |sender, _| {
+                    if let Some(sender) = sender {
+                        let mut playing = BOOL::default();
+                        sender
+                            .cast::<ICoreWebView2_8>()?
+                            .IsDocumentPlayingAudio(&mut playing)?;
+                        post(&audio, Event::Audio(id, playing.as_bool()));
+                    }
+                    Ok(())
+                })),
+                &mut token,
+            )?;
+        core.add_ContainsFullScreenElementChanged(
+            &ContainsFullScreenElementChangedEventHandler::create(Box::new(move |sender, _| {
+                if let Some(sender) = sender {
+                    let mut on = BOOL::default();
+                    sender.ContainsFullScreenElement(&mut on)?;
+                    post(&video, Event::Video(id, on.as_bool()));
+                }
+                Ok(())
+            })),
+            &mut token,
+        )?;
+        view.controller().add_ZoomFactorChanged(
+            &ZoomFactorChangedEventHandler::create(Box::new(move |sender, _| {
+                if let Some(sender) = sender {
+                    let mut factor = 1.;
+                    sender.ZoomFactor(&mut factor)?;
+                    post(&zoomed, Event::Zoomed(id, (factor * 100.).round() as u16));
+                }
+                Ok(())
+            })),
+            &mut token,
+        )?;
         let focus = proxy.clone();
         view.controller().add_GotFocus(
             &FocusChangedEventHandler::create(Box::new(move |_, _| {
@@ -177,6 +218,7 @@ pub fn page(
             &mut token,
         )?;
     }
+    menu(&view, id, proxy, locale.clone())?;
     shortcuts(&view, proxy)?;
     let failed = proxy.clone();
     on_failure(&view, move |engine| {
@@ -222,6 +264,142 @@ pub fn retire(view: &WebView) -> Result<()> {
         let core = view.webview();
         core.cast::<ICoreWebView2_8>()?.SetIsMuted(true)?;
         core.Stop()?;
+    }
+    Ok(())
+}
+
+/// Adds translation to the page menu.
+fn menu(view: &WebView, id: Id, proxy: &Proxy, locale: Rc<Cell<Language>>) -> Result<()> {
+    let proxy = proxy.clone();
+    unsafe {
+        let mut token = 0;
+        let core = view.webview();
+        let environment = core
+            .cast::<ICoreWebView2_2>()?
+            .Environment()?
+            .cast::<ICoreWebView2Environment9>()?;
+        core.cast::<ICoreWebView2_11>()?.add_ContextMenuRequested(
+            &ContextMenuRequestedEventHandler::create(Box::new(move |_, args| {
+                let Some(args) = args else { return Ok(()) };
+                let target = args.ContextMenuTarget()?;
+                let mut selected = BOOL::default();
+                target.HasSelection(&mut selected)?;
+                let mut text = String::new();
+                if selected.as_bool() {
+                    let mut raw = windows::core::PWSTR::null();
+                    target.SelectionText(&mut raw)?;
+                    text = take_pwstr(raw);
+                }
+                let label = match (locale.get(), text.is_empty()) {
+                    (Language::Ru, true) => w!("Перевести страницу"),
+                    (Language::Ru, false) => w!("Перевести выделенное"),
+                    (Language::En, true) => w!("Translate page"),
+                    (Language::En, false) => w!("Translate selection"),
+                };
+                let item = environment.CreateContextMenuItem(
+                    label,
+                    None,
+                    COREWEBVIEW2_CONTEXT_MENU_ITEM_KIND_COMMAND,
+                )?;
+                let chosen = proxy.clone();
+                let mut token = 0;
+                item.add_CustomItemSelected(
+                    &CustomItemSelectedEventHandler::create(Box::new(move |_, _| {
+                        post(&chosen, Event::Translate(id, text.clone()));
+                        Ok(())
+                    })),
+                    &mut token,
+                )?;
+                args.MenuItems()?.InsertValueAtIndex(0, &item)
+            })),
+            &mut token,
+        )?;
+    }
+    Ok(())
+}
+
+/// Lets the engine offer to save passwords and fill them in. It keeps them encrypted
+/// for the Windows account inside the profile. Rux itself never sees them.
+pub fn passwords(view: &WebView, enabled: bool) -> Result<()> {
+    unsafe {
+        view.webview()
+            .Settings()?
+            .cast::<ICoreWebView2Settings4>()?
+            .SetIsPasswordAutosaveEnabled(enabled)?;
+    }
+    Ok(())
+}
+
+/// Deletes every saved password of the profile.
+pub fn clear_passwords(view: &WebView, proxy: &Proxy) -> Result<()> {
+    let proxy = proxy.clone();
+    unsafe {
+        view.webview()
+            .cast::<ICoreWebView2_13>()?
+            .Profile()?
+            .cast::<ICoreWebView2Profile2>()?
+            .ClearBrowsingData(
+                COREWEBVIEW2_BROWSING_DATA_KINDS_PASSWORD_AUTOSAVE,
+                &ClearBrowsingDataCompletedHandler::create(Box::new(move |result| {
+                    post(&proxy, Event::PasswordsCleared(result.is_ok()));
+                    Ok(())
+                })),
+            )?;
+    }
+    Ok(())
+}
+
+/// Puts the page above the panel, which lies below it when tabs are on the left.
+pub fn raise(view: &WebView) -> Result<()> {
+    unsafe {
+        let mut window = Default::default();
+        view.controller().ParentWindow(&mut window)?;
+        SetWindowPos(
+            window,
+            Some(HWND_TOP),
+            0,
+            0,
+            0,
+            0,
+            SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE,
+        )?;
+    }
+    Ok(())
+}
+
+pub fn mute(view: &WebView, muted: bool) -> Result<()> {
+    unsafe {
+        view.webview()
+            .cast::<ICoreWebView2_8>()?
+            .SetIsMuted(muted)?;
+    }
+    Ok(())
+}
+
+/// Pauses scripts of a hidden page. Showing the page wakes it up with its state intact.
+pub fn sleep(view: &WebView) -> Result<()> {
+    unsafe {
+        view.webview()
+            .cast::<ICoreWebView2_3>()?
+            .TrySuspend(&TrySuspendCompletedHandler::create(Box::new(|_, _| Ok(()))))?;
+    }
+    Ok(())
+}
+
+/// Moves the largest video into a small window, or back. Browsers allow this only as an answer
+/// to a user action, so the call is marked as one. The script is constant.
+pub fn picture_in_picture(view: &WebView) -> Result<()> {
+    const SCRIPT: &str = "(()=>{if(document.pictureInPictureElement)return document.exitPictureInPicture();\
+        const v=[...document.querySelectorAll('video')].filter(v=>v.readyState>0)\
+        .sort((a,b)=>b.clientWidth*b.clientHeight-a.clientWidth*a.clientHeight)[0];\
+        return v&&v.requestPictureInPicture()})()";
+    let parameters = serde_json::json!({"expression": SCRIPT, "userGesture": true}).to_string();
+    unsafe {
+        view.webview().CallDevToolsProtocolMethod(
+            w!("Runtime.evaluate"),
+            &HSTRING::from(parameters),
+            &CallDevToolsProtocolMethodCompletedHandler::create(Box::new(|_, _| Ok(()))),
+        )?;
     }
     Ok(())
 }
@@ -272,6 +450,15 @@ pub fn shortcuts(view: &WebView, proxy: &Proxy) -> Result<()> {
                     (true, false, false, 0x44) => Command::Bookmark,
                     (true, false, false, 0x4c) => Command::Focus,
                     (true, false, false, 0x54) => Command::New,
+                    (true, false, true, 0x54) => Command::Reopen,
+                    (true, false, false, 0x31..=0x39) => Command::Place {
+                        index: key as usize - 0x31,
+                    },
+                    (true, false, _, 0xbb | 0x6b) => Command::Zoom { step: 1 },
+                    (true, false, _, 0xbd | 0x6d) => Command::Zoom { step: -1 },
+                    (true, false, false, 0x30 | 0x60) => Command::Zoom { step: 0 },
+                    (false, false, false, 0x7a) => Command::Fullscreen,
+                    (true, false, true, 0x58) => Command::Pip,
                     (true, false, false, 0x57) => Command::CloseActive,
                     (true, false, false, 0x52) | (false, false, false, 0x74) => Command::Reload,
                     (true, false, false, 9) => Command::Next,

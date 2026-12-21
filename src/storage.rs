@@ -1,6 +1,8 @@
 mod dashboard;
 pub use dashboard::Dashboard;
 mod library;
+mod options;
+pub use options::Options;
 mod session;
 pub use library::{Collection, PAGE_SIZE};
 pub use session::Startup;
@@ -58,7 +60,7 @@ pub struct Profile {
     _instance: Option<fs::File>,
 }
 
-const SCHEMA_VERSION: i32 = 5;
+const SCHEMA_VERSION: i32 = 6;
 
 fn migrate(db: &mut Connection) -> Result<(), Box<dyn Error>> {
     // Take the write lock before reading the version so two starts cannot race.
@@ -99,6 +101,10 @@ fn migrate(db: &mut Connection) -> Result<(), Box<dyn Error>> {
         tx.execute_batch("ALTER TABLE bookmarks ADD COLUMN favorite INTEGER NOT NULL DEFAULT 0 CHECK(favorite IN (0,1));")?;
         tx.pragma_update(None, "user_version", 5)?;
     }
+    if version < 6 {
+        tx.execute_batch("ALTER TABLE preferences ADD COLUMN options TEXT;")?;
+        tx.pragma_update(None, "user_version", 6)?;
+    }
     tx.commit()?;
     Ok(())
 }
@@ -116,6 +122,18 @@ impl Profile {
             .create(true)
             .truncate(false)
             .open(root.join("instance.lock"))?;
+        // After an update the previous process may still be closing its window.
+        if std::env::args().any(|arg| arg == crate::app::WAIT) {
+            for _ in 0..150 {
+                match lock.try_lock() {
+                    Ok(()) => {
+                        lock.unlock()?;
+                        break;
+                    }
+                    Err(_) => std::thread::sleep(std::time::Duration::from_millis(100)),
+                }
+            }
+        }
         lock.try_lock()
             .map_err(|e| format!("Не удалось занять профиль Rux. Возможно, он уже открыт. {e}"))?;
         let db = Connection::open(root.join("settings.sqlite3"))?;

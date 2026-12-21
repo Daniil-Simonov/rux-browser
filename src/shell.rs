@@ -30,6 +30,8 @@ fn asset(path: &str) -> Option<(&'static str, &'static [u8])> {
         "/widgets.js" => (JS, include_bytes!("../ui/widgets.js")),
         "/spaces.js" => (JS, include_bytes!("../ui/spaces.js")),
         "/spaces.css" => (CSS, include_bytes!("../ui/spaces.css")),
+        "/options.js" => (JS, include_bytes!("../ui/options.js")),
+        "/options.css" => (CSS, include_bytes!("../ui/options.css")),
         "/split.js" => (JS, include_bytes!("../ui/split.js")),
         _ => return None,
     })
@@ -93,6 +95,8 @@ mod tests {
             "/commands.css",
             "/themes.css",
             "/tabs.css",
+            "/options.js",
+            "/options.css",
         ] {
             assert!(!asset(path).unwrap().1.is_empty());
         }

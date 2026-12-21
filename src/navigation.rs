@@ -40,6 +40,42 @@ pub fn allowed(address: &str) -> bool {
     })
 }
 
+/// A page translated by Google. The service opens the address itself, so local pages do not work.
+pub fn translate_page(address: &str, language: &str) -> Option<Url> {
+    let url = Url::parse(address)
+        .ok()
+        .filter(|url| allowed(url.as_str()))?;
+    match url.host()? {
+        Host::Domain(name)
+            if name.contains('.') && !name.ends_with(".localhost") && !name.ends_with(".local") => {
+        }
+        _ => return None,
+    }
+    Url::parse_with_params(
+        "https://translate.google.com/translate",
+        &[("sl", "auto"), ("tl", language), ("u", url.as_str())],
+    )
+    .ok()
+}
+
+pub fn translate_text(text: &str, language: &str) -> Option<Url> {
+    // Longer addresses are refused by the service.
+    let text: String = text.trim().chars().take(1500).collect();
+    if text.is_empty() {
+        return None;
+    }
+    Url::parse_with_params(
+        "https://translate.google.com/",
+        &[
+            ("sl", "auto"),
+            ("tl", language),
+            ("op", "translate"),
+            ("text", &text),
+        ],
+    )
+    .ok()
+}
+
 /// Schemes that are an address even though Rux never opens them.
 /// Reporting them keeps local paths and scripts away from the search engine.
 const FOREIGN: [&str; 10] = [
@@ -127,6 +163,28 @@ fn host_address(value: &str, authority: &str) -> Option<Url> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn translation_keeps_local_pages_and_foreign_schemes_away() {
+        let url = translate_page("https://example.org/a?b=1&c=2", "ru").unwrap();
+        assert_eq!(
+            url.query_pairs().last().unwrap().1,
+            "https://example.org/a?b=1&c=2"
+        );
+        for local in [
+            "http://localhost:3000/",
+            "http://127.0.0.1/",
+            "http://[::1]/",
+            "http://printer.local/",
+            "http://router/",
+            "file:///C:/a.txt",
+            "",
+        ] {
+            assert!(translate_page(local, "ru").is_none(), "{local}");
+        }
+        assert!(translate_text("  ", "ru").is_none());
+        let long = translate_text(&"я&".repeat(2000), "ru").unwrap();
+        assert_eq!(long.query_pairs().last().unwrap().1.chars().count(), 1500);
+    }
     #[test]
     fn address_and_port() {
         for (input, expected) in [

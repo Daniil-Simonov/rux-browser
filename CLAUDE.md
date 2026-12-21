@@ -38,6 +38,10 @@
 | История и закладки | `src/storage/library.rs`, `ui/shell.js` (`drawLibrary`) |
 | Загрузки | `src/downloads.rs`, `ui/shell.js` (`drawTransfers`) |
 | Палитра Ctrl+K | `ui/commands.js`, поиск в `src/storage/library.rs` (`find`) |
+| Настройки вида, поведения, быстрые ссылки | `src/storage/options.rs` (`Options`), `ui/options.js`, `ui/options.css` (высоты панели совпадают с `Options::header`) |
+| Масштаб, звук, полный экран, видео поверх окон, сон вкладок, меню страницы, пароли | `src/engine.rs`, `src/app.rs` (`rest`, `immersive`) |
+| Перевод | `src/navigation.rs` (`translate_page`, `translate_text`), `Event::Translate` |
+| Обновление и выпуск | `src/update.rs`, `.github/workflows/release.yml` (метка `vX.Y.Z`), тест `tests/gui/update.mjs` |
 | Темы | `ui/themes.js`, `ui/themes.css` |
 | Стартовая страница и виджеты | `ui/dashboard.js`, `ui/widgets.js`, `src/storage/dashboard.rs` |
 | Раздача ресурсов панели, CSP, проверка источника команд | `src/shell.rs`. Новый файл из `ui/` надо добавить в `asset` |

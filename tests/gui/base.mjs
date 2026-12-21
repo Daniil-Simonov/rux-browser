@@ -11,7 +11,9 @@ test('base browser', { concurrency: 3 }, async t => {
   const profile = await template();
   t.after(() => profile.dispose());
   // Every scenario owns a window, a profile and a server, so they can run side by side.
-  const scenario = (name, run) => t.test(name, { timeout: 60000 }, async () => {
+  // RUX_ONLY=part of a name runs a single scenario.
+  const only = process.env.RUX_ONLY;
+  const scenario = (name, run) => t.test(name, { timeout: 60000, skip: !!only && !name.includes(only) }, async () => {
     const rux = profile.copy(), web = await site();
     try { await rux.start(); await run(rux, web); }
     finally { await rux.dispose(); web.close(); }
@@ -299,6 +301,104 @@ test('base browser', { concurrency: 3 }, async t => {
       await rux.restart();
       await rux.wait(t => t.title === 'QA two', 'restored');
       assert.equal(await count(), 2);
+    }),
+    scenario('closed tabs, zoom, sound, whole screen and video above windows', async (rux, web) => {
+      await rux.open(web.url + '/one', 'QA one');
+      await rux.openNew(web.url + '/two', 'QA two');
+      await rux.send('closeActive');
+      await rux.wait(t => t.title === 'QA one', 'closed');
+      await rux.send('reopen');
+      await rux.wait((t, s) => t.title === 'QA two' && s.tabs.items.length === 2, 'reopened');
+      await rux.send('reopen');
+      await rux.send('place', { index: 0 });
+      await rux.wait(t => t.title === 'QA one', 'first tab');
+      await rux.send('place', { index: 8 });
+      await rux.wait(t => t.title === 'QA two', 'last tab');
+      assert.equal((await urls(rux)).length, 2, 'nothing more to reopen');
+
+      const page = await rux.page(web.url + '/two');
+      const width = await page.eval('innerWidth');
+      await rux.send('zoom', { step: 1 });
+      await rux.wait(t => t.zoom === 110, 'zoom');
+      await until(async () => await page.eval('innerWidth') < width, 'page is larger');
+      assert.equal(await rux.text('zoom'), '110%');
+      await rux.shell.click('#zoom');
+      await until(async () => await page.eval('innerWidth') === width, 'zoom is back');
+
+      const height = await page.eval('innerHeight');
+      await rux.send('fullscreen');
+      await until(async () => await page.eval('innerHeight===screen.height'), 'F11');
+      await rux.send('fullscreen');
+      await until(async () => await page.eval('innerHeight') === height, 'window again');
+      await page.eval('document.querySelector("h1").requestFullscreen()', true);
+      await until(async () => await page.eval('innerHeight===screen.height'), 'page on the whole screen');
+      await page.eval('document.exitFullscreen()');
+      await until(async () => await page.eval('innerHeight') === height, 'window after the page');
+
+      await page.eval(`(async()=>{const a=new AudioContext(),o=a.createOscillator(),g=a.createGain();g.gain.value=.002;o.connect(g).connect(a.destination);o.start();await a.resume();
+        const c=document.createElement('canvas');c.width=c.height=64;setInterval(()=>c.getContext('2d').fillRect(0,0,64,64),50);
+        const v=document.createElement('video');v.muted=true;v.srcObject=c.captureStream();document.body.append(v);await v.play()})()`, true);
+      await rux.wait(t => t.audio, 'sound mark');
+      await rux.shell.click('.tab.active .sound');
+      await rux.wait(t => t.muted, 'muted');
+      await rux.send('pip');
+      await until(() => page.eval('!!document.pictureInPictureElement'), 'video window');
+      await rux.send('pip');
+      await until(() => page.eval('!document.pictureInPictureElement'), 'video is back');
+      await page.eval('document.querySelector("h1").requestFullscreen()', true);
+      await until(async () => await page.eval('innerHeight===screen.height'), 'whole screen again');
+      page.call('Page.crash').catch(() => {});
+      await rux.wait(t => t.error === 'crashed', 'crash on the whole screen');
+      await until(() => rux.shell.eval('document.visibilityState==="visible"&&innerWidth<screen.width'), 'the panel is back');
+    }),
+    scenario('look, links, passwords and translation follow the settings', async (rux, web) => {
+      const js = code => rux.shell.eval(code);
+      const set = (id, value) => js(`{const e=document.getElementById('${id}');typeof e.checked==='boolean'&&e.type==='checkbox'?e.checked=${JSON.stringify(value)}:e.value=${JSON.stringify(String(value))};e.dispatchEvent(new Event('change'))}`);
+      const option = (name, value) => until(async () => JSON.stringify((await rux.state()).options[name]) === JSON.stringify(value), name);
+      await rux.open(web.url + '/one', 'QA one');
+      const page = await rux.page(web.url + '/one');
+      const inner = () => page.eval('[innerWidth,innerHeight].join()');
+      const [width, height] = (await inner()).split(',').map(Number);
+      await rux.send('translate');
+      await rux.wait(t => t.error === 'translate', 'local pages are not sent to the translator');
+      await rux.send('settings');
+      await until(() => js('!!document.getElementById("opt-left")'), 'settings');
+      await set('opt-left', true);
+      await option('left', true);
+      await set('part-split', false);
+      await option('hidden', ['split']);
+      await set('opt-title', 'Мой старт');
+      await option('title', 'Мой старт');
+      await js(`linkList.value='Два | ${web.url}/two\\nплохо | file:///C:/a'`);
+      await rux.shell.click('#saveLinks');
+      assert.match(await js('linkStatus.textContent'), / 2$/);
+      assert.equal((await rux.state()).options.links.length, 3);
+      await js(`linkList.value='Два | ${web.url}/two'`);
+      await rux.shell.click('#saveLinks');
+      await option('links', [{ name: 'Два', url: web.url + '/two' }]);
+      await rux.shell.click('#presets button');
+      await until(async () => (await rux.state()).prefs.colors?.accent === '#8ab4ff', 'color set');
+      await rux.shell.click('#clearPasswords');
+      await rux.shell.click('#clearPasswords');
+      await until(() => js('/удалены/.test(passwordStatus.textContent)'), 'passwords deleted');
+      await rux.shell.click('#dismiss');
+      await rux.send('reload');
+      await rux.wait(t => !t.error, 'no notice');
+      await until(async () => { const [w, h] = (await inner()).split(',').map(Number); return Math.abs(width - w - 220) < 2 && Math.abs(h - height - 40) < 40; }, 'page beside the tab column');
+      assert.equal(await js('getComputedStyle(split).display'), 'none');
+      // A click in the column reaches the panel while a page is on screen.
+      await rux.openNew(web.url + '/two', 'QA two');
+      await rux.shell.click('.tab:first-child button');
+      await rux.wait(t => t.title === 'QA one', 'tab in the column');
+      await rux.restart();
+      await rux.wait(t => t.title === 'QA one', 'restored');
+      assert.equal(await js('document.documentElement.hasAttribute("data-left")'), true);
+      await rux.send('closeActive');
+      await rux.send('closeActive');
+      await until(() => js('!home.hidden'), 'start page');
+      assert.deepEqual(await js('[startTitle.textContent,links.children.length]'), ['Мой старт', 1]);
+      await rux.shell.click('#links button');
+      await rux.wait(t => t.title === 'QA two', 'quick link');
     }),
     // Next scenario
   ]);

@@ -1,10 +1,10 @@
 #spaces { border-bottom:3px solid var(--group); font-size:17px }
-#spacePanel { max-width:860px; margin:auto; padding:24px; overflow:auto; height:calc(100vh - 90px) }
-body:has(#status:not([hidden])) #spacePanel { height:calc(100vh - 122px) }
+#spacePanel { max-width:860px; margin:auto; padding:24px; overflow:auto; height:calc(100vh - var(--head)) }
+body:has(#status:not([hidden])) #spacePanel { height:calc(100vh - var(--head) - 32px) }
 #split { margin-left:auto }
 #groups { margin-left:0 }
-#splitPanel { max-width:790px; margin:auto; padding:24px; overflow:auto; height:calc(100vh - 90px) }
-body:has(#status:not([hidden])) #splitPanel { height:calc(100vh - 122px) }
+#splitPanel { max-width:790px; margin:auto; padding:24px; overflow:auto; height:calc(100vh - var(--head)) }
+body:has(#status:not([hidden])) #splitPanel { height:calc(100vh - var(--head) - 32px) }
 #splitTitle { flex:1; font-size:32px; letter-spacing:-.03em }
 #paneList label { display:flex; align-items:center; gap:10px; padding:12px 0; border-top:1px solid var(--line) }
 #paneList input { flex:none }

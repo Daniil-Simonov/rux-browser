@@ -1,7 +1,7 @@
 :root{color-scheme:light;--bg:#f4f4ef;--surface:#fff;--strip:#e5e7df;--ink:#21281e;--muted:#586150;--line:#cdd2c6;--accent:#b9ed72;--hover:#dfe6d7;--warn:#794423}
 :root[data-theme=dark]{color-scheme:dark;--bg:#191d18;--surface:#252b23;--strip:#10140f;--ink:#edf2e8;--muted:#acb5a6;--line:#414a3c;--hover:#343e30;--warn:#ffc59f}
 @media(prefers-color-scheme:dark){:root[data-theme=system]{color-scheme:dark;--bg:#191d18;--surface:#252b23;--strip:#10140f;--ink:#edf2e8;--muted:#acb5a6;--line:#414a3c;--hover:#343e30;--warn:#ffc59f}}
-body:has(#status:not([hidden])) :is(#home,#desk,#groupPanel,#commandPanel) { height:calc(100vh - 122px) }
+body:has(#status:not([hidden])) :is(#home,#desk,#groupPanel,#commandPanel) { height:calc(100vh - var(--head) - 32px) }
 :root { --focus:#718a46; accent-color:var(--focus) }
 :root[data-theme=sand] {
   color-scheme:light; --bg:#faf3e6; --surface:#fffaf1; --strip:#ebdfc9;

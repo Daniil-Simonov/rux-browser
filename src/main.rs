@@ -8,6 +8,7 @@ mod navigation;
 mod shell;
 mod storage;
 mod tabs;
+mod update;
 
 fn alert(text: &str) {
     unsafe {

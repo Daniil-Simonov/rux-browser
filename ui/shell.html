@@ -10,6 +10,7 @@
 <link rel="stylesheet" href="/dashboard.css">
 <link rel="stylesheet" href="/commands.css">
 <link rel="stylesheet" href="/spaces.css">
+<link rel="stylesheet" href="/options.css">
 </head>
 <body>
 <header>
@@ -17,22 +18,18 @@
 <div class="tools">
 <button id="back" class="icon">←</button><button id="forward" class="icon">→</button><button id="reload" class="icon">↻</button>
 <form id="bar"><span class="glass" aria-hidden="true"></span><input id="address" autocomplete="off" spellcheck="false" maxlength="8192"></form>
-<button id="bookmark" class="icon">☆</button><button id="library" class="icon">☰</button><button id="theme" class="icon">◐</button><button id="language">EN</button>
+<button id="zoom" hidden></button><button id="bookmark" class="icon">☆</button><button id="library" class="icon">☰</button><button id="translate" class="icon"><b aria-hidden="true">Aя</b></button><button id="theme" class="icon">◐</button><button id="language">EN</button><button id="update" hidden></button>
 </div>
 <div id="status" role="status" hidden></div>
 <form id="newTab" hidden><span class="glass" aria-hidden="true"></span><input id="newQuery" autocomplete="off" spellcheck="false" maxlength="8192"><span id="newError" role="status"></span><button type="button" id="newClose" class="icon">×</button></form>
 </header>
 <main id="home">
 <div class="start">
-<div class="brand"><span class="mark hero" aria-hidden="true"></span><h1>Rux<span>.</span></h1></div>
+<div class="brand"><span class="mark hero" aria-hidden="true"></span><h1><b id="startTitle">Rux</b><span>.</span></h1></div>
 <form id="searchbar"><span class="glass" aria-hidden="true"></span><input id="query" autocomplete="off" spellcheck="false" maxlength="8192"><button id="submit" class="go">→</button></form>
 <div id="widgetGrid">
 <section id="widget-quick"><h2 id="quick"></h2>
-<div class="links">
-<button data-url="https://www.wikipedia.org/"><b class="tile wiki">W</b>Wikipedia<span>↗</span></button>
-<button data-url="https://developer.mozilla.org/"><b class="tile mdn">M</b>MDN Web Docs<span>↗</span></button>
-<button data-url="https://codeberg.org/"><b class="tile code">⌁</b>Codeberg<span>↗</span></button>
-</div>
+<div class="links" id="links"></div>
 </section>
 <section id="dashboard" aria-labelledby="dashboardTitle">
 <h2 id="dashboardTitle">Rux Dashboard</h2>
@@ -117,6 +114,7 @@
 </details>
 <label><span id="engineLabel"></span><select id="searchEngine"><option value="duckduckgo">DuckDuckGo</option><option value="google">Google</option><option value="bing">Bing</option></select></label>
 <label><span id="restoreLabel"></span><input type="checkbox" id="restore"></label>
+<div id="custom"></div>
 </div>
 <div class="paging" id="paging"><button id="prevPage">←</button><button id="nextPage">→</button><button id="clearHistory"></button></div>
 </section>

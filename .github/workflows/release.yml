@@ -1,0 +1,33 @@
+# A tag such as v0.4.0 builds the EXE and publishes it as a release.
+# Rux finds new versions there, see src/update.rs.
+name: release
+on:
+  push:
+    tags: ["v*.*.*"]
+permissions:
+  contents: write
+jobs:
+  release:
+    runs-on: windows-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - name: Check that the tag matches the version
+        shell: pwsh
+        run: |
+          $version = (cargo metadata --no-deps --format-version 1 | ConvertFrom-Json).packages[0].version
+          if ("v$version" -ne $env:GITHUB_REF_NAME) { throw "Tag $env:GITHUB_REF_NAME, version $version" }
+      - name: Test
+        shell: pwsh
+        run: |
+          node --test (Get-ChildItem tests -Filter *.mjs).FullName
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          cargo test --locked
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          cargo build --release --locked
+          exit $LASTEXITCODE
+      - name: Publish
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release create $env:GITHUB_REF_NAME target/release/rux-browser.exe --title "Rux Browser $env:GITHUB_REF_NAME" --generate-notes

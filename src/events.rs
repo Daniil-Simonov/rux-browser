@@ -79,6 +79,32 @@ pub enum Command {
     Next,
     Previous,
     CloseActive,
+    /// Opens the last closed tab again.
+    Reopen,
+    /// Tab by its place in the strip, counted from zero. The last one for 8.
+    Place {
+        index: usize,
+    },
+    Mute {
+        id: Id,
+    },
+    /// 1 zooms in, -1 zooms out, 0 returns to 100%.
+    Zoom {
+        step: i8,
+    },
+    Fullscreen,
+    /// Shows the video of the page above other windows.
+    Pip,
+    Options {
+        options: crate::storage::Options,
+    },
+    ClearPasswords,
+    /// Opens a translated copy of the page in a new tab.
+    Translate,
+    /// Looks for a new version, or downloads the one that was found.
+    Update,
+    /// Closes Rux and starts the new version.
+    Restart,
     SetTheme {
         theme: crate::storage::Theme,
     },
@@ -106,6 +132,17 @@ pub enum Event {
     EngineLost(u64),
     /// The panel stopped. `true` when its whole engine exited, not only the page.
     ShellLost(bool),
+    Audio(Id, bool),
+    Zoomed(Id, u16),
+    /// The page shows a video or another element on the whole screen.
+    Video(Id, bool),
+    /// Time to look for background pages that can sleep.
+    Tick,
+    /// The user chose translation in the page menu. The text is empty for the whole page.
+    Translate(Id, String),
+    PasswordsCleared(bool),
+    Checked(Result<Option<crate::update::Release>, String>),
+    Installed(Result<(), String>),
     Transfer,
     Matches(serde_json::Value),
     Visited(String, String),

@@ -18,7 +18,7 @@
 }
 #groupPanel {
   max-width:840px; margin:auto; padding:24px clamp(16px,5vw,56px);
-  height:calc(100vh - 90px); overflow:auto;
+  height:calc(100vh - var(--head)); overflow:auto;
 }
 #groupHeading { font-size:32px; letter-spacing:-.03em; flex:1 }
 #groupInfo, #moveList small { color:var(--muted) }
@@ -39,3 +39,5 @@
 }
 #moveHeading { letter-spacing:normal; text-transform:none; font-size:20px; margin:28px 0 10px }
 #moveList select { width:42% }
+.tab.sleeping button:first-child { opacity:.6 }
+.tab .sound { width:24px; height:24px; border-radius:5px; font-size:12px; flex:none }

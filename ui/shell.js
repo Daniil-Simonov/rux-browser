@@ -5,6 +5,7 @@ import { renderTheme } from './themes.js';
 import { renderCommands } from './commands.js';
 import { renderDashboard } from './dashboard.js';
 import { renderTabs } from './tabs.js';
+import { renderOptions } from './options.js';
 const byId = id => document.getElementById(id);
 const send = (op, args = {}) => window.ipc.postMessage(JSON.stringify({op, ...args}));
 const strings = {
@@ -179,6 +180,7 @@ window.focusNew = () => { byId('newQuery').focus(); byId('newQuery').select(); }
 byId('newTab').onsubmit = e => { e.preventDefault(); if (byId('newQuery').value.trim()) send('openNew',{value:byId('newQuery').value}); };
 byId('newTab').onkeydown = e => { if (e.key === 'Escape') { e.preventDefault(); send('dismiss'); } };
 byId('newClose').onclick = () => send('dismiss');
+byId('zoom').onclick = () => send('zoom',{step:0});
 let sentTabs = 0;
 function drawNewTab(draft,tabs,l) {
  const line = byId('newTab'), opened = draft && line.hidden, field = byId('newQuery');
@@ -201,12 +203,16 @@ for (const id of ['new','back','forward','reload','theme','language']) byId(id).
 for (const [form, field] of [['bar','address'],['searchbar','query']]) {
  byId(form).onsubmit = e => { e.preventDefault(); const value = byId(field).value; dirty = false; submitted = value; send('navigate',{value}); };
 }
-for (const link of document.querySelectorAll('[data-url]')) link.onclick = () => send('navigate',{value:link.dataset.url});
+byId('translate').onclick = () => send('translate');
+Object.assign(strings.ru,{translate:'Перевести страницу'});
+Object.assign(strings.en,{translate:'Translate page'});
 function label(el, text) { el.title = text; el.setAttribute('aria-label', text); }
-window.render = ({draft,tabs,prefs,home,library,settings,startup,downloads,groupsOpen,commandsOpen,spaces,spacesOpen,splitOpen}) => {
+window.render = ({draft,tabs,prefs,home,library,settings,startup,downloads,groupsOpen,commandsOpen,spaces,spacesOpen,splitOpen,options,update,version}) => {
  const t = tabs.items.find(t => t.id === tabs.active), l = strings[prefs.language];
  document.documentElement.lang = prefs.language; document.documentElement.dataset.theme = prefs.theme;
  byId('home').hidden = !home || splitOpen || spacesOpen || commandsOpen || groupsOpen || !!library || settings || !!downloads;
+ renderOptions({options,update,version,settings,language:prefs.language,byId,send,label});
+ byId('translate').disabled = !t.url; label(byId('translate'),l.translate);
  renderSplit({open:splitOpen,tabs,l,language:prefs.language,send,byId,label});
  renderSpaces({spaces,tabs,open:spacesOpen,l,language:prefs.language,send,byId,label});
  renderCommands({open:commandsOpen,tabs,l,language:prefs.language,send,byId,label});
@@ -229,13 +235,15 @@ window.render = ({draft,tabs,prefs,home,library,settings,startup,downloads,group
  for (const field of ['address','query']) { byId(field).placeholder = l[field]; label(byId(field),l[field]); }
  byId('quick').textContent = l.quick;
  byId('back').disabled = !t.back; byId('forward').disabled = !t.forward; byId('reload').disabled = home && !t.url;
- byId('status').textContent = l[t.error] || ''; byId('status').hidden = !t.error;
+ byId('status').textContent = (t.error==='translate' ? (prefs.language==='ru'?'Эту страницу перевести нельзя: переводчик открывает только сайты из интернета.':'This page cannot be translated: the service opens only public websites.') : l[t.error]) || ''; byId('status').hidden = !t.error;
  const engineName={duckduckgo:'DuckDuckGo',google:'Google',bing:'Bing'}[startup.search];
  byId('query').placeholder=l.query.replace('DuckDuckGo',engineName);
  label(byId('query'),byId('query').placeholder);
  label(byId('pin'),(t.pinned?l.unpin:l.pin)+' (Ctrl+Shift+P)');
  byId('pin').setAttribute('aria-pressed',String(t.pinned));
  drawNewTab(draft,tabs,l);
+ byId('zoom').hidden = home || !t.zoom || t.zoom === 100;
+ byId('zoom').textContent = t.zoom + '%'; label(byId('zoom'),prefs.language==='ru'?'Вернуть масштаб 100%':'Reset zoom');
  renderTabs({tabs,groupsOpen,language:prefs.language,l,byId,send,label});
 };
 send('ready');

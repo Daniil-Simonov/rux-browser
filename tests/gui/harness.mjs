@@ -50,8 +50,17 @@ class Session {
     return r.result.value;
   }
   async click(selector) {
-    const point = await this.eval(`(()=>{const e=document.querySelector(${JSON.stringify(selector)});e.scrollIntoView({block:'nearest'});
-      const r=e.getBoundingClientRect();return {x:r.x+r.width/2,y:r.y+r.height/2}})()`);
+    // The panel changes its size while it opens. Aim only when the element stays in place
+    // and nothing covers it, otherwise the click lands elsewhere.
+    let last;
+    const point = await until(async () => {
+      const now = await this.eval(`(()=>{const e=document.querySelector(${JSON.stringify(selector)});if(!e)return null;e.scrollIntoView({block:'nearest'});
+        const r=e.getBoundingClientRect(),x=r.x+r.width/2,y=r.y+r.height/2,top=document.elementFromPoint(x,y);
+        return top&&(e.contains(top)||top.contains(e))?{x,y}:null})()`);
+      const same = now && last && now.x === last.x && now.y === last.y;
+      last = now;
+      return same && now;
+    }, 'click ' + selector);
     for (const type of ['mousePressed', 'mouseReleased'])
       await this.call('Input.dispatchMouseEvent', { type, ...point, button: 'left', clickCount: 1 });
   }

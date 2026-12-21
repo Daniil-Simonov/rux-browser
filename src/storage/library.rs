@@ -280,7 +280,8 @@ mod tests {
     fn missing_timestamp_keeps_the_rest_of_history_readable() {
         let db = Connection::open_in_memory().unwrap();
         db.execute_batch(
-            "CREATE TABLE visits(id INTEGER PRIMARY KEY,url TEXT,title TEXT,created INTEGER);
+            "CREATE TABLE preferences(id INTEGER PRIMARY KEY);
+            CREATE TABLE visits(id INTEGER PRIMARY KEY,url TEXT,title TEXT,created INTEGER);
             INSERT INTO visits VALUES(1,'https://a.org/','Older',NULL); PRAGMA user_version=5;",
         )
         .unwrap();
@@ -294,7 +295,8 @@ mod tests {
     #[test]
     fn migrate_v4_favorites_are_opt_in_and_survive_updates() {
         let db = Connection::open_in_memory().unwrap();
-        db.execute_batch("CREATE TABLE bookmarks(id INTEGER PRIMARY KEY,url TEXT UNIQUE,title TEXT, created INTEGER);
+        db.execute_batch("CREATE TABLE preferences(id INTEGER PRIMARY KEY);
+          CREATE TABLE bookmarks(id INTEGER PRIMARY KEY,url TEXT UNIQUE,title TEXT, created INTEGER);
           INSERT INTO bookmarks VALUES(1,'https://a.org/','a',1); PRAGMA user_version=4;").unwrap();
         let p = Profile::init(db, Default::default()).unwrap();
         let favorites = || p.list_entries(Collection::Bookmarks, 0, true).unwrap();
