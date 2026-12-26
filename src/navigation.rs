@@ -40,6 +40,16 @@ pub fn allowed(address: &str) -> bool {
     })
 }
 
+/// The host with an unusual port, the same as `URL.host` in the panel.
+pub fn site(address: &str) -> Option<String> {
+    let url = Url::parse(address).ok()?;
+    let host = url.host_str()?;
+    Some(match url.port() {
+        Some(port) => format!("{host}:{port}"),
+        None => host.into(),
+    })
+}
+
 /// A page translated by Google. The service opens the address itself, so local pages do not work.
 pub fn translate_page(address: &str, language: &str) -> Option<Url> {
     let url = Url::parse(address)

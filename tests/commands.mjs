@@ -37,6 +37,7 @@ test('Background title updates retain the action by kind, collection or tab ID',
 test('Keyboard selection survives background changes and cannot jump to a different match', () => {
   class Element {
     hidden = true;
+    dataset = {};
     value = '';
     children = [];
     setAttribute(k,v) {this[k]=v;}
@@ -47,7 +48,7 @@ test('Keyboard selection survives background changes and cannot jump to a differ
     scrollIntoView() {}
   }
   globalThis.window = {};
-  globalThis.document = {createElement:()=>new Element()};
+  globalThis.document = {createElement:()=>new Element(),createElementNS:()=>new Element()};
   const elements={}, calls=[];
   const byId=id=>elements[id]??=new Element();
   const render=items=>renderCommands({open:true,language:'ru',tabs:{...tabs,items},l:labels,byId,

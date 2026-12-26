@@ -110,7 +110,7 @@ fn bytes(hex: &str) -> Option<[u8; 32]> {
     Some(out)
 }
 
-fn sha256(data: &[u8]) -> Result<[u8; 32]> {
+pub fn sha256(data: &[u8]) -> Result<[u8; 32]> {
     let mut out = [0; 32];
     unsafe { BCryptHash(BCRYPT_SHA256_ALG_HANDLE, None, data, &mut out) }
         .ok()
@@ -196,7 +196,7 @@ impl Drop for Handle {
 
 /// Reads an address with the Windows HTTP client: system certificates and proxy settings.
 /// It never follows a redirect from HTTPS to HTTP.
-fn get(address: &str, limit: usize) -> Result<Vec<u8>> {
+pub fn get(address: &str, limit: usize) -> Result<Vec<u8>> {
     let url = Url::parse(address).map_err(|e| e.to_string())?;
     let host = HSTRING::from(url.host_str().ok_or("host")?);
     let path = HSTRING::from(&url[url::Position::BeforePath..url::Position::AfterQuery]);

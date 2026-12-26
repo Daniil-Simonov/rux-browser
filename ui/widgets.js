@@ -1,7 +1,8 @@
+import { icon } from './icons.js';
 const names=['quick','session','clock','favorites','recent','note'];
 const labels={
- ru:{setup:'Настроить страницу',quick:'Быстрый доступ',session:'Обзор вкладок',clock:'Часы и дата',favorites:'Избранные закладки',recent:'Недавние страницы',note:'Моя заметка',up:'Выше',down:'Ниже',tint:'Цвет фона',apply:'Применить',saved:'Сохранено',unsaved:'Изменения не сохранены'},
- en:{setup:'Customize page',quick:'Quick access',session:'Tab overview',clock:'Clock and date',favorites:'Favorite bookmarks',recent:'Recent pages',note:'My note',up:'Move up',down:'Move down',tint:'Background color',apply:'Apply',saved:'Saved',unsaved:'Unsaved changes'}
+ ru:{setup:'Блоки на странице',quick:'Быстрый доступ',session:'Обзор вкладок',clock:'Часы и дата',favorites:'Избранные закладки',recent:'Недавние страницы',note:'Моя заметка',up:'Выше',down:'Ниже',saved:'Сохранено',unsaved:'Изменения не сохранены'},
+ en:{setup:'Blocks on the page',quick:'Quick access',session:'Tab overview',clock:'Clock and date',favorites:'Favorite bookmarks',recent:'Recent pages',note:'My note',up:'Move up',down:'Move down',saved:'Saved',unsaved:'Unsaved changes'}
 };
 
 export function changeWidgets(current,name,step) {
@@ -32,9 +33,6 @@ export function renderWidgets({visible,language:lang,l,byId,send}) {
   const save=config=>send('dashboard',{save:config});
   const section=name=>byId(name==='session'?'dashboard':'widget-'+name);
   byId('widgetHeading').textContent=words.setup;
-  byId('tintLabel').textContent=words.tint;
-  byId('dashTint').setAttribute('aria-label',words.tint);
-  byId('applyTint').textContent=words.apply;
   byId('saveNote').textContent=l.save;
   input.setAttribute('aria-label',words.note);
   input.oninput=()=>{
@@ -45,15 +43,11 @@ export function renderWidgets({visible,language:lang,l,byId,send}) {
   function updateClock() {
     const date=new Date();
     byId('clockTime').textContent=date.toLocaleTimeString(lang,{hour:'2-digit',minute:'2-digit'});
-    byId('clockDate').textContent=date.toLocaleDateString(lang,{weekday:'long',month:'long',day:'numeric',year:'numeric'});
+    byId('clockDate').textContent=date.toLocaleDateString(lang,{weekday:'long',month:'long',day:'numeric'});
   }
   window.updateDashboard=data=>{
     if(!active) return;
     const {config}=data, current=config.widgets;
-    byId('useTint').checked=!!config.background;
-    if(config.background) byId('dashTint').value=config.background;
-    byId('home').style.setProperty('--tint',config.background||'var(--bg)');
-    byId('applyTint').onclick=()=>save({...config,background:byId('useTint').checked?byId('dashTint').value:null});
     if(!pendingNote) input.value=config.note;
     if(pendingNote && input.value===config.note) {
       pendingNote=false;
@@ -69,7 +63,8 @@ export function renderWidgets({visible,language:lang,l,byId,send}) {
     for(const name of names) section(name).hidden=!current.includes(name);
     for(const name of current) {
       const node=section(name);
-      byId('widgetGrid').append(node);
+      // The clock has its own place in the corner.
+      if(name!=='clock') byId('widgetGrid').append(node);
       if(name==='note'||name==='favorites'||name==='recent') node.querySelector('h2').textContent=words[name];
       if(name!=='favorites' && name!=='recent') continue;
       const rows=node.querySelector('.dashEntries');
@@ -92,9 +87,11 @@ export function renderWidgets({visible,language:lang,l,byId,send}) {
       toggle.onchange=()=>change(0);
       label.append(toggle,words[name]);
       row.append(label);
-      for(const step of [-1,1]) {
+      for(const step of name==='clock' ? [] : [-1,1]) {
         const move=document.createElement('button');
-        move.textContent=step===-1?'↑':'↓';
+        move.type='button';
+        move.className='icon';
+        move.append(icon(step===-1?'up':'down'));
         move.setAttribute('aria-label',(step===-1?words.up:words.down)+' · '+words[name]);
         move.disabled=index<0 || index+step<0 || index+step>=current.length;
         move.onclick=()=>change(step);

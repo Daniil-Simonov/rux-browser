@@ -8,6 +8,7 @@ use std::{cell::Cell, error::Error, rc::Rc};
 use tao::window::Window;
 use webview2_com::{Microsoft::Web::WebView2::Win32::*, *};
 use windows::{
+    Win32::Graphics::Gdi::{CreateRoundRectRgn, SetWindowRgn},
     Win32::UI::{
         Input::KeyboardAndMouse::{GetKeyState, VK_CONTROL, VK_MENU, VK_SHIFT},
         WindowsAndMessaging::{HWND_TOP, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SetWindowPos},
@@ -32,6 +33,11 @@ pub fn base(context: &mut WebContext) -> WebViewBuilder<'_> {
         .with_permission_handler(|_| PermissionResponse::Deny)
 }
 
+/// A view for sites. All of them share one engine, so the options must match.
+fn web(context: &mut WebContext) -> WebViewBuilder<'_> {
+    base(context).with_browser_extensions_enabled(true)
+}
+
 pub fn page(
     window: &Window,
     context: &mut WebContext,
@@ -45,7 +51,7 @@ pub fn page(
     let nav = proxy.clone();
 
     let popup = proxy.clone();
-    let view = base(context)
+    let view = web(context)
         .with_bounds(bounds)
         .with_visible(false)
         .with_focused(false)
@@ -71,6 +77,7 @@ pub fn page(
     let complete = proxy.clone();
     let external = proxy.clone();
     let (audio, video, zoomed) = (proxy.clone(), proxy.clone(), proxy.clone());
+    let (started, icon) = (proxy.clone(), proxy.clone());
     // COM objects are created, configured and dropped on the Tao UI thread.
     // Handlers retain only the event proxy and an immutable tab id.
     unsafe {
@@ -95,6 +102,32 @@ pub fn page(
                 })),
                 &mut token,
             )?;
+        core.add_NavigationStarting(
+            &NavigationStartingEventHandler::create(Box::new(move |_, _| {
+                post(&started, Event::Loading(id, true));
+                Ok(())
+            })),
+            &mut token,
+        )?;
+        core.cast::<ICoreWebView2_15>()?.add_FaviconChanged(
+            &FaviconChangedEventHandler::create(Box::new(move |sender, _| {
+                let Some(sender) = sender else { return Ok(()) };
+                let mut raw = windows::core::PWSTR::null();
+                sender.Source(&mut raw)?;
+                let (url, proxy) = (take_pwstr(raw), icon.clone());
+                sender.cast::<ICoreWebView2_15>()?.GetFavicon(
+                    COREWEBVIEW2_FAVICON_IMAGE_FORMAT_PNG,
+                    &GetFaviconCompletedHandler::create(Box::new(move |_, stream| {
+                        if let Some(data) = stream.and_then(|stream| read(&stream)) {
+                            let data = format!("data:image/png;base64,{}", base64(&data));
+                            post(&proxy, Event::Icon(url, data));
+                        }
+                        Ok(())
+                    })),
+                )
+            })),
+            &mut token,
+        )?;
         core.add_ContainsFullScreenElementChanged(
             &ContainsFullScreenElementChangedEventHandler::create(Box::new(move |sender, _| {
                 if let Some(sender) = sender {
@@ -212,6 +245,7 @@ pub fn page(
                         }
                     }
                 }
+                post(&complete, Event::Loading(id, false));
                 post(&complete, Event::Changed(id));
                 Ok(())
             })),
@@ -264,6 +298,100 @@ pub fn retire(view: &WebView) -> Result<()> {
         let core = view.webview();
         core.cast::<ICoreWebView2_8>()?.SetIsMuted(true)?;
         core.Stop()?;
+    }
+    Ok(())
+}
+
+/// Icons larger than this are not kept.
+const ICON_LIMIT: usize = 48 << 10;
+
+fn read(stream: &windows::Win32::System::Com::IStream) -> Option<Vec<u8>> {
+    let (mut data, mut block) = (Vec::new(), [0u8; 4096]);
+    loop {
+        let mut count = 0;
+        unsafe {
+            stream
+                .Read(
+                    block.as_mut_ptr().cast(),
+                    block.len() as u32,
+                    Some(&mut count),
+                )
+                .ok()
+                .ok()?;
+        }
+        if count == 0 {
+            return (!data.is_empty()).then_some(data);
+        }
+        data.extend_from_slice(&block[..count as usize]);
+        if data.len() > ICON_LIMIT {
+            return None;
+        }
+    }
+}
+
+pub fn base64(data: &[u8]) -> String {
+    const LETTERS: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    let mut text = String::with_capacity(data.len().div_ceil(3) * 4);
+    for part in data.chunks(3) {
+        let bits = part.iter().enumerate().fold(0u32, |sum, (i, byte)| {
+            sum | u32::from(*byte) << (16 - 8 * i)
+        });
+        for i in 0..4 {
+            if i <= part.len() {
+                text.push(LETTERS[(bits >> (18 - 6 * i) & 63) as usize] as char);
+            } else {
+                text.push('=');
+            }
+        }
+    }
+    text
+}
+
+/// Version of the installed WebView2.
+pub fn version() -> Option<String> {
+    let mut raw = windows::core::PWSTR::null();
+    unsafe {
+        GetAvailableCoreWebView2BrowserVersionString(windows::core::PCWSTR::null(), &mut raw)
+            .ok()?;
+    }
+    let text = take_pwstr(raw);
+    text.split(' ').next().map(String::from)
+}
+
+pub fn stop(view: &WebView) -> Result<()> {
+    unsafe { view.webview().Stop()? };
+    Ok(())
+}
+
+/// Cuts the corners of a view that floats above the page.
+pub fn round(view: &WebView, width: i32, height: i32, radius: i32) -> Result<()> {
+    unsafe {
+        let mut window = Default::default();
+        view.controller().ParentWindow(&mut window)?;
+        // Windows owns the region after this call.
+        SetWindowRgn(
+            window,
+            Some(CreateRoundRectRgn(
+                0,
+                0,
+                width + 1,
+                height + 1,
+                radius * 2,
+                radius * 2,
+            )),
+            true,
+        );
+    }
+    Ok(())
+}
+
+/// Lets the panel mark areas that move the window. Applies to the next load.
+pub fn draggable(view: &WebView) -> Result<()> {
+    unsafe {
+        view.webview()
+            .Settings()?
+            .cast::<ICoreWebView2Settings9>()?
+            .SetIsNonClientRegionSupportEnabled(true)?;
     }
     Ok(())
 }
@@ -347,6 +475,194 @@ pub fn clear_passwords(view: &WebView, proxy: &Proxy) -> Result<()> {
             )?;
     }
     Ok(())
+}
+
+/// The page of an extension: its popup or settings. It cannot open anything else in this view.
+pub fn extension_page(
+    window: &Window,
+    context: &mut WebContext,
+    proxy: &Proxy,
+    id: &str,
+    path: &str,
+) -> Result<WebView> {
+    let origin = format!("chrome-extension://{id}/");
+    let address = format!("{origin}{path}");
+    let closing = proxy.clone();
+    let links = proxy.clone();
+    let view = web(context)
+        .with_visible(false)
+        .with_navigation_handler(move |url| url.starts_with(&origin) || url == "about:blank")
+        .with_new_window_req_handler(move |url, _| {
+            if navigation::allowed(&url) {
+                post(
+                    &links,
+                    Event::Command(crate::events::Command::OpenNew { value: url }),
+                );
+            }
+            NewWindowResponse::Deny
+        })
+        .build_as_child(window)?;
+    unsafe {
+        let core = view.webview();
+        let settings = core.Settings()?;
+        settings.SetIsWebMessageEnabled(false)?;
+        settings.SetAreHostObjectsAllowed(false)?;
+        let mut token = 0;
+        core.add_WindowCloseRequested(
+            &WindowCloseRequestedEventHandler::create(Box::new(move |_, _| {
+                post(&closing, Event::ExtensionPage(None));
+                Ok(())
+            })),
+            &mut token,
+        )?;
+        let size = proxy.clone();
+        core.add_NavigationCompleted(
+            &NavigationCompletedEventHandler::create(Box::new(move |sender, _| {
+                let Some(sender) = sender else { return Ok(()) };
+                let size = size.clone();
+                sender.ExecuteScript(
+                    windows::core::w!("[Math.max(document.body?.offsetWidth||0,document.body?.scrollWidth||0),Math.max(document.body?.offsetHeight||0,document.body?.scrollHeight||0)]"),
+                    &ExecuteScriptCompletedHandler::create(Box::new(move |_, text| {
+                        let (width, height) = serde_json::from_str(&text).unwrap_or((0., 0.));
+                        post(&size, Event::ExtensionPage(Some((width, height))));
+                        Ok(())
+                    })),
+                )
+            })),
+            &mut token,
+        )?;
+    }
+    shortcuts(&view, proxy)?;
+    view.load_url(&address)?;
+    Ok(view)
+}
+
+fn profile(view: &WebView) -> Result<ICoreWebView2Profile7> {
+    unsafe {
+        Ok(view
+            .webview()
+            .cast::<ICoreWebView2_13>()?
+            .Profile()?
+            .cast()?)
+    }
+}
+
+pub fn add_extension(
+    view: &WebView,
+    package: crate::extensions::Package,
+    proxy: &Proxy,
+) -> Result<()> {
+    let (proxy, folder) = (proxy.clone(), HSTRING::from(package.folder.as_path()));
+    let mut package = Some(package);
+    unsafe {
+        profile(view)?.AddBrowserExtension(
+            &folder,
+            &ProfileAddBrowserExtensionCompletedHandler::create(Box::new(
+                move |result, extension| {
+                    let id = result.ok().and(extension).and_then(|extension| {
+                        let mut raw = windows::core::PWSTR::null();
+                        extension.Id(&mut raw).ok()?;
+                        Some(take_pwstr(raw))
+                    });
+                    if let Some(package) = package.take() {
+                        post(&proxy, Event::ExtensionAdded(package, id));
+                    }
+                    Ok(())
+                },
+            )),
+        )?;
+    }
+    Ok(())
+}
+
+/// Calls `each` for every loaded extension and `end` after the last one.
+fn extensions(
+    view: &WebView,
+    mut each: impl FnMut(String, ICoreWebView2BrowserExtension) -> windows::core::Result<()> + 'static,
+    end: impl FnOnce() + 'static,
+) -> Result<()> {
+    let mut end = Some(end);
+    unsafe {
+        profile(view)?.GetBrowserExtensions(
+            &ProfileGetBrowserExtensionsCompletedHandler::create(Box::new(move |_, list| {
+                if let Some(list) = list {
+                    let mut count = 0;
+                    list.Count(&mut count)?;
+                    for index in 0..count {
+                        let extension = list.GetValueAtIndex(index)?;
+                        let mut raw = windows::core::PWSTR::null();
+                        extension.Id(&mut raw)?;
+                        each(take_pwstr(raw), extension)?;
+                    }
+                }
+                if let Some(end) = end.take() {
+                    end();
+                }
+                Ok(())
+            })),
+        )?;
+    }
+    Ok(())
+}
+
+pub fn list_extensions(view: &WebView, proxy: &Proxy) -> Result<()> {
+    let proxy = proxy.clone();
+    let found = Rc::new(std::cell::RefCell::new(Vec::new()));
+    let list = found.clone();
+    extensions(
+        view,
+        move |id, extension| {
+            let mut enabled = BOOL::default();
+            unsafe { extension.IsEnabled(&mut enabled)? };
+            list.borrow_mut().push((id, enabled.as_bool()));
+            Ok(())
+        },
+        move || post(&proxy, Event::ExtensionList(found.take())),
+    )
+}
+
+/// Turns an extension on or off, or removes it when `enabled` is `None`.
+pub fn change_extension(
+    view: &WebView,
+    id: String,
+    enabled: Option<bool>,
+    proxy: &Proxy,
+) -> Result<()> {
+    let (proxy, missing) = (proxy.clone(), proxy.clone());
+    let (wanted, found) = (id.clone(), Rc::new(Cell::new(false)));
+    let seen = found.clone();
+    extensions(
+        view,
+        move |own, extension| {
+            if own != wanted {
+                return Ok(());
+            }
+            seen.set(true);
+            let proxy = proxy.clone();
+            unsafe {
+                match enabled {
+                    Some(enabled) => extension.Enable(
+                        enabled,
+                        &BrowserExtensionEnableCompletedHandler::create(Box::new(move |_| {
+                            post(&proxy, Event::ExtensionChanged);
+                            Ok(())
+                        })),
+                    ),
+                    None => extension.Remove(&BrowserExtensionRemoveCompletedHandler::create(
+                        Box::new(move |result| {
+                            post(&proxy, Event::ExtensionRemoved(own, result.is_ok()));
+                            Ok(())
+                        }),
+                    )),
+                }
+            }
+        },
+        move || {
+            if !found.get() && enabled.is_none() {
+                post(&missing, Event::ExtensionRemoved(id, true));
+            }
+        },
+    )
 }
 
 /// Puts the page above the panel, which lies below it when tabs are on the left.
@@ -479,4 +795,15 @@ pub fn shortcuts(view: &WebView, proxy: &Proxy) -> Result<()> {
         )?;
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn base64_pads_short_ends() {
+        for (data, text) in [("", ""), ("M", "TQ=="), ("Ma", "TWE="), ("Man", "TWFu")] {
+            assert_eq!(super::base64(data.as_bytes()), text);
+        }
+        assert_eq!(super::base64(&[251, 255, 191]), "+/+/");
+    }
 }

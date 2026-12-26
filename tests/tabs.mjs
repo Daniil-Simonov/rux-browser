@@ -17,7 +17,7 @@ class Element {
 
 test('Ungroup sends only the selected group id and never closes a tab', () => {
   globalThis.document = {
-    createElement: () => new Element(),
+    createElement: () => new Element(), createElementNS: () => new Element(),
     createDocumentFragment: () => new Element(),
   };
   globalThis.Option = class {};

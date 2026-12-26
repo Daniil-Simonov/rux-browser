@@ -1,7 +1,8 @@
 use crate::{
     downloads::{Downloads, Manager},
     engine::{self, Result},
-    events::{Command, Event, Proxy},
+    events::{Command, Event, Proxy, WindowAction},
+    extensions::{Action, Extension, Package, Source},
     navigation,
     storage::{Collection, Language, Options, Preferences, Profile, Startup, Theme},
     tabs::{
@@ -21,7 +22,7 @@ use tao::{
     event::{Event as NativeEvent, WindowEvent},
     event_loop::{ControlFlow, EventLoopBuilder},
     platform::windows::WindowExtWindows,
-    window::{Fullscreen, Window, WindowBuilder},
+    window::{Fullscreen, ResizeDirection, Window, WindowBuilder},
 };
 use windows::{
     Win32::{
@@ -57,8 +58,10 @@ pub fn run() -> Result<()> {
         .with_inner_size(LogicalSize::new(1080., 720.))
         .with_min_inner_size(LogicalSize::new(480., 320.))
         .build(&events)?;
+    crate::frame::remove_caption(&window);
     let mut shell_context = WebContext::new(Some(profile.root.join("Interface")));
     let shell = crate::shell::create(&window, &mut shell_context, &proxy)?;
+    let popup_view = crate::shell::popup(&window, &mut shell_context, &proxy)?;
     let context = WebContext::new(Some(profile.root.join("Web")));
     let clock = proxy.clone();
     std::thread::spawn(move || {
@@ -67,6 +70,16 @@ pub fn run() -> Result<()> {
         }
     });
     let mut app = App {
+        extensions: Vec::new(),
+        extension_page: None,
+        extension_busy: false,
+        extension_error: None,
+        reloaded: false,
+        popup_view,
+        popup: None,
+        popup_closed: Instant::now() - POPUP_PAUSE,
+        icons: profile.icons()?,
+        maximized: false,
         locale: Rc::new(Cell::new(prefs.language)),
         options,
         helper: None,
@@ -102,6 +115,12 @@ pub fn run() -> Result<()> {
         shell_failures: Vec::new(),
     };
     app.shell.zoom(app.options.scale())?;
+    app.popup_view.zoom(app.options.scale())?;
+    app.extensions = app.read_extensions()?;
+    crate::extensions::tidy(&app.store(), &app.extensions);
+    if !app.extensions.is_empty() {
+        app.list_extensions()?;
+    }
     app.layout()?;
     events.run(move |event, _, flow| {
         *flow = ControlFlow::Wait;
@@ -119,7 +138,7 @@ pub fn run() -> Result<()> {
             NativeEvent::WindowEvent {
                 event: WindowEvent::Resized(_) | WindowEvent::ScaleFactorChanged { .. },
                 ..
-            } => app.layout(),
+            } => app.resized(),
             NativeEvent::UserEvent(event) => app.handle(event),
             _ => Ok(()),
         };
@@ -147,6 +166,7 @@ enum Panel {
     Spaces,
     Split,
     Downloads,
+    Extensions,
 }
 
 #[derive(Clone, Copy, Default, serde::Serialize)]
@@ -156,8 +176,34 @@ struct Draft {
 }
 
 const CLOSED_LIMIT: usize = 25;
+const MENU_WIDTH: f64 = 340.;
+
+/// A click on the menu button first takes the focus from an open menu and closes it.
+const POPUP_PAUSE: Duration = Duration::from_millis(300);
+
+/// A small view above the page. Lengths are in panel pixels.
+struct Popup {
+    menu: bool,
+    x: f64,
+    y: f64,
+    width: f64,
+    height: f64,
+}
 
 struct App {
+    extensions: Vec<Extension>,
+    /// The open popup or settings of an extension with its size in panel pixels.
+    extension_page: Option<(WebView, crate::extensions::Page, (f64, f64))>,
+    extension_busy: bool,
+    extension_error: Option<&'static str>,
+    /// Extensions lost by the engine were loaded again. Done once per session.
+    reloaded: bool,
+    popup_view: WebView,
+    popup: Option<Popup>,
+    popup_closed: Instant,
+    /// Icons of sites by host.
+    icons: HashMap<String, String>,
+    maximized: bool,
     options: Options,
     /// Language of the page menu, shared with its handlers.
     locale: Rc<Cell<Language>>,
@@ -199,7 +245,7 @@ struct App {
     engine_failure: Option<Instant>,
     /// A visit inside a loaded page that still waits for its title.
     untitled: Option<(Id, String)>,
-    in_page: Option<(Id, Instant)>,
+    in_page: Option<(Id, Instant, String)>,
     shell_failures: Vec<Instant>,
 }
 
@@ -223,19 +269,215 @@ impl App {
                 return Ok(());
             }
             Event::Command(Command::Find { query }) => {
-                if matches!(self.panel, Some(Panel::Palette)) && query.len() <= 640 {
+                if query.len() <= 640 {
                     self.search.send(query)?;
                 }
                 return Ok(());
             }
             Event::Matches(result) => {
-                if matches!(self.panel, Some(Panel::Palette)) {
-                    self.shell
-                        .evaluate_script(&format!("window.libraryMatches?.({result})"))?;
+                let target = if matches!(self.panel, Some(Panel::Palette)) {
+                    "libraryMatches"
+                } else {
+                    "addressMatches"
+                };
+                self.shell
+                    .evaluate_script(&format!("window.{target}?.({result})"))?;
+                return Ok(());
+            }
+            Event::Command(Command::Suggest {
+                x,
+                y,
+                width,
+                rows,
+                selected,
+            }) => {
+                self.popup = (!rows.is_empty()).then_some(Popup {
+                    menu: false,
+                    x,
+                    y,
+                    width,
+                    height: 40. * rows.len() as f64 + 14.,
+                });
+                let list = serde_json::json!({"rows":rows,"selected":selected});
+                self.popup_view
+                    .evaluate_script(&format!("window.suggest?.({list})"))?;
+                if self.popup.is_some() {
+                    self.show_popup()?;
+                    return Ok(());
+                }
+            }
+            Event::Command(Command::Pick { index }) => {
+                self.shell
+                    .evaluate_script(&format!("window.pickSuggestion?.({index})"))?;
+                return Ok(());
+            }
+            Event::Command(Command::Menu { x, y }) => {
+                let open = self.popup.as_ref().is_some_and(|popup| popup.menu);
+                self.popup =
+                    (!open && self.popup_closed.elapsed() > POPUP_PAUSE).then_some(Popup {
+                        menu: true,
+                        x: x - MENU_WIDTH,
+                        y,
+                        width: MENU_WIDTH,
+                        // The view tells its height after it draws the menu.
+                        height: 0.,
+                    });
+            }
+            Event::Command(Command::PopupSize { height }) => {
+                if let Some(popup) = self.popup.as_mut().filter(|popup| popup.menu) {
+                    let first = popup.height == 0.;
+                    popup.height = height;
+                    self.show_popup()?;
+                    if first {
+                        self.popup_view.focus()?;
+                    }
                 }
                 return Ok(());
             }
-            Event::Command(command) => self.command(command)?,
+            Event::Command(Command::PopupBlur) => {
+                if !self.popup.as_ref().is_some_and(|popup| popup.menu) {
+                    return Ok(());
+                }
+                self.popup = None;
+                self.popup_closed = Instant::now();
+            }
+            Event::Command(Command::Window { action }) => {
+                match action {
+                    WindowAction::Minimize => self.window.set_minimized(true),
+                    WindowAction::Maximize => {
+                        self.window.set_maximized(!self.window.is_maximized());
+                    }
+                    WindowAction::Edge => {
+                        self.window.drag_resize_window(ResizeDirection::North)?;
+                    }
+                    WindowAction::Close => self.quit = self.confirm_exit(),
+                }
+                return Ok(());
+            }
+            Event::Command(command) => {
+                if !matches!(
+                    command,
+                    Command::Zoom { .. } | Command::Mute { .. } | Command::Ready
+                ) {
+                    self.popup = None;
+                    if !matches!(command, Command::Extensions) {
+                        self.extension_page = None;
+                    }
+                }
+                self.command(command)?;
+            }
+            Event::ExtensionReady(result) => {
+                self.extension_busy = false;
+                match result {
+                    Ok(package) if self.confirm_extension(&package) => {
+                        self.extension_busy = true;
+                        let proxy = self.proxy.clone();
+                        let view = self.web_view()?;
+                        engine::add_extension(view, package, &proxy)?;
+                    }
+                    Ok(package) => {
+                        let _ = std::fs::remove_dir_all(package.folder);
+                    }
+                    Err(error) => self.extension_error = Some(error),
+                }
+            }
+            Event::ExtensionAdded(package, id) => {
+                self.extension_busy = false;
+                match id {
+                    Some(id) => {
+                        let folder = package
+                            .folder
+                            .file_name()
+                            .unwrap_or_default()
+                            .to_string_lossy();
+                        self.profile.save_extension(
+                            &id,
+                            &package.name,
+                            &package.version,
+                            &folder,
+                        )?;
+                        self.extensions = self.read_extensions()?;
+                        // The engine keeps only the newest copy of an extension.
+                        crate::extensions::tidy(&self.store(), &self.extensions);
+                    }
+                    None => self.extension_error = Some("extensionEngine"),
+                }
+                return self.list_extensions();
+            }
+            Event::ExtensionList(list) => {
+                for extension in &mut self.extensions {
+                    extension.enabled = list
+                        .iter()
+                        .find(|(id, _)| *id == extension.id)
+                        .map(|(_, enabled)| *enabled);
+                }
+                // The profile was moved to another folder: load its extensions from there.
+                if !self.reloaded {
+                    self.reloaded = true;
+                    let store = self.store();
+                    let lost: Vec<_> = self
+                        .extensions
+                        .iter()
+                        .filter(|e| e.enabled.is_none() && store.join(&e.folder).is_dir())
+                        .map(|e| Package {
+                            folder: store.join(&e.folder),
+                            name: e.name.clone(),
+                            version: e.version.clone(),
+                            access: Vec::new(),
+                        })
+                        .collect();
+                    for package in lost {
+                        let proxy = self.proxy.clone();
+                        let view = self.web_view()?;
+                        engine::add_extension(view, package, &proxy)?;
+                    }
+                }
+            }
+            Event::ExtensionChanged => return self.list_extensions(),
+            Event::ExtensionRemoved(id, done) => {
+                self.extension_busy = false;
+                if done {
+                    self.profile.remove_extension(&id)?;
+                    self.extensions = self.read_extensions()?;
+                    crate::extensions::tidy(&self.store(), &self.extensions);
+                } else {
+                    self.extension_error = Some("extensionEngine");
+                }
+                return self.list_extensions();
+            }
+            Event::ExtensionPage(size) => {
+                match (size, &mut self.extension_page) {
+                    (Some((width, height)), Some((_, page, area))) => {
+                        if *page == crate::extensions::Page::Popup {
+                            *area = (width.clamp(220., 800.), height.clamp(80., 600.));
+                        }
+                    }
+                    _ => self.extension_page = None,
+                }
+                return self.show_extension_page(size.is_some());
+            }
+            Event::PopupLost => {
+                self.popup = None;
+                self.popup_view =
+                    crate::shell::popup(&self.window, &mut self.shell_context, &self.proxy)?;
+                self.popup_view.zoom(self.options.scale())?;
+            }
+            Event::Loading(id, loading) => match self.spaces.get_mut(id) {
+                Some(tab) => tab.loading = loading,
+                None => return Ok(()),
+            },
+            Event::Icon(url, data) => {
+                let Some(host) = navigation::site(&url).filter(|_| navigation::allowed(&url))
+                else {
+                    return Ok(());
+                };
+                if self.icons.get(&host) != Some(&data) {
+                    self.profile.save_icon(&host, &data)?;
+                    self.send_icons(&serde_json::json!({ &host: &data }))?;
+                    self.icons.insert(host, data);
+                }
+                return Ok(());
+            }
             Event::EngineLost(epoch) if epoch == self.epoch => self.engine_lost()?,
             Event::EngineLost(_) => return Ok(()),
             Event::ShellLost(engine) => self.shell_lost(engine)?,
@@ -261,7 +503,9 @@ impl App {
                 self.show_translation(id, url)?;
             }
             Event::PasswordsCleared(done) => {
-                self.helper = None;
+                if !self.extension_busy {
+                    self.helper = None;
+                }
                 self.shell
                     .evaluate_script(&format!("window.passwordsCleared?.({done})"))?;
                 return Ok(());
@@ -302,6 +546,9 @@ impl App {
                 self.layout()?;
             }
             Event::PageFocus(id) => {
+                self.popup = None;
+                self.extension_page = None;
+                self.show_popup()?;
                 // Clicking the page gives up the new tab.
                 let dropped = self.panel.is_none() && self.draft.take().is_some();
                 if dropped {
@@ -347,15 +594,20 @@ impl App {
                     let url = view.url()?;
                     // An anchor inside the same page is not a separate visit.
                     let page = |address: &str| address.split('#').next().map(str::to_owned);
-                    if page(&url) != page(&tab.url) {
+                    // The tab may already show a later address than the last visit has.
+                    let recent = self.in_page.take().filter(|(tab, last, _)| {
+                        *tab == id && last.elapsed() < Duration::from_secs(2)
+                    });
+                    let from = recent.as_ref().map_or(&tab.url, |(_, _, address)| address);
+                    if page(&url) == page(from) {
+                        self.in_page = recent;
+                    } else {
                         // Maps and similar pages rewrite the address while the user moves around.
                         // A quick series of changes stays one visit with the last address.
-                        let series = self.in_page.replace((id, Instant::now())).is_some_and(
-                            |(tab, last)| tab == id && last.elapsed() < Duration::from_secs(2),
-                        );
-                        if !series || !self.profile.move_latest(&tab.url, &url, &tab.title)? {
+                        if recent.is_none() || !self.profile.move_latest(from, &url, &tab.title)? {
                             self.profile.record(Collection::History, &url, &tab.title)?;
                         }
+                        self.in_page = Some((id, Instant::now(), url.clone()));
                         self.untitled = Some((id, url));
                     }
                 }
@@ -432,6 +684,11 @@ impl App {
         }
         match command {
             Command::Downloads => self.panel = Some(Panel::Downloads),
+            Command::Extensions => {
+                self.panel = Some(Panel::Extensions);
+                self.list_extensions()?;
+            }
+            Command::Extension { action } => return self.extension(action),
             Command::Decide { id, accept } => {
                 if matches!(self.panel, Some(Panel::Downloads)) {
                     self.downloads.borrow_mut().decide(
@@ -509,14 +766,18 @@ impl App {
                 if let Some(tab) = self.spaces.get_mut(id)
                     && navigation::allowed(&tab.url)
                 {
-                    self.profile
-                        .record(Collection::Bookmarks, &tab.url, &tab.title)?;
-                    self.panel = Some(Panel::Library(Collection::Bookmarks, 0));
+                    // The star turns on and off in place.
+                    if !self.profile.remove_bookmark(&tab.url)? {
+                        self.profile
+                            .record(Collection::Bookmarks, &tab.url, &tab.title)?;
+                    }
                 }
             }
             Command::ClearHistory => {
                 if matches!(self.panel, Some(Panel::Library(Collection::History, _))) {
                     self.profile.clear_history()?;
+                    self.profile.clear_icons()?;
+                    self.icons.clear();
                     self.untitled = None;
                     self.in_page = None;
                     self.panel = Some(Panel::Library(Collection::History, 0));
@@ -530,7 +791,22 @@ impl App {
                     }
                 }
             }
-            Command::Ready | Command::Find { .. } | Command::Dashboard { .. } => {}
+            Command::Ready => self.send_icons(&serde_json::json!(self.icons))?,
+            // Handled before this point.
+            Command::Find { .. }
+            | Command::Dashboard { .. }
+            | Command::Suggest { .. }
+            | Command::Pick { .. }
+            | Command::Menu { .. }
+            | Command::PopupSize { .. }
+            | Command::PopupBlur
+            | Command::Window { .. } => {}
+            Command::Stop => {
+                if let Some(page) = self.pages.get(&id) {
+                    engine::stop(page)?;
+                }
+                return Ok(());
+            }
             Command::Options { options } => {
                 if !options.valid() {
                     return Err("invalid options".into());
@@ -543,6 +819,7 @@ impl App {
                 }
                 if options.size != self.options.size {
                     self.shell.zoom(options.scale())?;
+                    self.popup_view.zoom(options.scale())?;
                 }
                 self.options = options;
                 return self.layout();
@@ -717,6 +994,13 @@ impl App {
                     match command {
                         Command::Back if back => page.go_back()?,
                         Command::Forward if forward => page.go_forward()?,
+                        // Reloading before the first address has opened would cancel it
+                        // and leave the tab empty.
+                        Command::Reload if !navigation::allowed(&page.url()?) => {
+                            if let Some(tab) = self.spaces.get_mut(id) {
+                                page.load_url(&tab.url)?;
+                            }
+                        }
                         Command::Reload => page.reload()?,
                         _ => {}
                     }
@@ -878,7 +1162,11 @@ impl App {
             Language::Ru => "Загрузка файла ещё не закончена. Закрыть Rux и отменить её?",
             Language::En => "A download is still in progress. Close Rux and cancel it?",
         };
-        // Cancel is the default button and the result of closing the dialog.
+        self.ask(text)
+    }
+
+    /// Cancel is the default button and the result of closing the dialog.
+    fn ask(&self, text: &str) -> bool {
         let answer = unsafe {
             MessageBoxW(
                 Some(HWND(self.window.hwnd() as _)),
@@ -919,6 +1207,8 @@ impl App {
     fn engine_lost(&mut self) -> Result<()> {
         self.epoch += 1;
         self.helper = None;
+        self.extension_page = None;
+        self.extension_busy = false;
         self.pages.clear();
         self.video = None;
         self.retired.clear();
@@ -952,6 +1242,10 @@ impl App {
         if engine {
             self.shell = crate::shell::create(&self.window, &mut self.shell_context, &self.proxy)?;
             self.shell.zoom(self.options.scale())?;
+            self.popup = None;
+            self.popup_view =
+                crate::shell::popup(&self.window, &mut self.shell_context, &self.proxy)?;
+            self.popup_view.zoom(self.options.scale())?;
         } else {
             self.shell.reload()?;
         }
@@ -1046,6 +1340,200 @@ impl App {
         Ok(())
     }
 
+    fn resized(&mut self) -> Result<()> {
+        self.layout()?;
+        let maximized = self.window.is_maximized();
+        if self.maximized != maximized || self.popup.is_some() {
+            self.maximized = maximized;
+            self.popup = None;
+            self.render()?;
+        }
+        self.show_extension_page(false)
+    }
+
+    fn store(&self) -> std::path::PathBuf {
+        self.profile.root.join("Extensions")
+    }
+
+    fn read_extensions(&self) -> Result<Vec<Extension>> {
+        let store = self.store();
+        let mut list = self.profile.extensions()?;
+        for extension in &mut list {
+            extension.details =
+                crate::extensions::details(&store.join(&extension.folder), self.prefs.language);
+        }
+        Ok(list)
+    }
+
+    /// Any view of the site engine. Creates a hidden one while no page is open.
+    fn web_view(&mut self) -> Result<&WebView> {
+        if self.pages.is_empty() && self.helper.is_none() {
+            self.helper = Some(self.page(0)?);
+        }
+        self.pages
+            .values()
+            .next()
+            .or(self.helper.as_ref())
+            .ok_or_else(|| "no engine".into())
+    }
+
+    fn list_extensions(&mut self) -> Result<()> {
+        let proxy = self.proxy.clone();
+        engine::list_extensions(self.web_view()?, &proxy)
+    }
+
+    fn extension(&mut self, action: Action) -> Result<()> {
+        self.extension_error = None;
+        let source = match action {
+            Action::Add { value } => crate::extensions::source(&value),
+            Action::Pick { what } => {
+                let window = HWND(self.window.hwnd() as _);
+                match crate::extensions::pick(window, what) {
+                    Some(path) => Some(Source::Path(path)),
+                    None => return Ok(()),
+                }
+            }
+            Action::Enable { id, enabled } => {
+                let proxy = self.proxy.clone();
+                return engine::change_extension(self.web_view()?, id, Some(enabled), &proxy);
+            }
+            Action::Remove { id } => {
+                self.extension_busy = true;
+                let proxy = self.proxy.clone();
+                return engine::change_extension(self.web_view()?, id, None, &proxy);
+            }
+            Action::Open { id, page } => {
+                let Some(extension) = self.extensions.iter().find(|e| e.id == id) else {
+                    return Ok(());
+                };
+                let (path, area) = match page {
+                    crate::extensions::Page::Popup => (&extension.details.popup, (360., 480.)),
+                    crate::extensions::Page::Options => (&extension.details.options, (820., 640.)),
+                };
+                if let Some(path) = path.clone() {
+                    let view = engine::extension_page(
+                        &self.window,
+                        &mut self.context,
+                        &self.proxy,
+                        &id,
+                        &path,
+                    )?;
+                    self.extension_page = Some((view, page, area));
+                }
+                return Ok(());
+            }
+        };
+        self.panel = Some(Panel::Extensions);
+        if self.extension_busy {
+            return Ok(());
+        }
+        let Some(source) = source else {
+            self.extension_error = Some("extensionSource");
+            return Ok(());
+        };
+        self.extension_busy = true;
+        let (store, language, proxy) = (self.store(), self.prefs.language, self.proxy.clone());
+        std::thread::spawn(move || {
+            crate::events::post(
+                &proxy,
+                Event::ExtensionReady(crate::extensions::prepare(&source, &store, language)),
+            );
+        });
+        Ok(())
+    }
+
+    /// Asks before an extension gets access to pages.
+    fn confirm_extension(&self, package: &Package) -> bool {
+        let mut access = package.access.iter().take(12).cloned().collect::<Vec<_>>();
+        if package.access.len() > access.len() {
+            access.push("…".into());
+        }
+        let list = if access.is_empty() {
+            "—".into()
+        } else {
+            access.join("\n")
+        };
+        let (name, version) = (&package.name, &package.version);
+        let text = match self.prefs.language {
+            Language::Ru => format!(
+                "Установить расширение «{name}» {version}?\n\nЕму нужны права:\n{list}\n\nРасширение с доступом к сайтам может читать и менять их страницы. Ставьте только то, чему доверяете."
+            ),
+            Language::En => format!(
+                "Install the extension “{name}” {version}?\n\nIt asks for:\n{list}\n\nAn extension with access to sites can read and change their pages. Install only what you trust."
+            ),
+        };
+        self.ask(&text)
+    }
+
+    /// Shows the open page of an extension below its button.
+    fn show_extension_page(&self, focus: bool) -> Result<()> {
+        let Some((view, _, (width, height))) = &self.extension_page else {
+            return Ok(());
+        };
+        let scale = self.window.scale_factor();
+        let size = self.window.inner_size();
+        let edge = (8. * scale) as u32;
+        let top = (self.options.header() * self.options.scale() * scale).round() as u32 + edge / 2;
+        let width = ((width * scale) as u32)
+            .min(size.width.saturating_sub(edge * 2))
+            .max(1);
+        let height = ((height * scale) as u32)
+            .min(size.height.saturating_sub(top + edge))
+            .max(1);
+        view.set_bounds(Rect {
+            position: PhysicalPosition::new(
+                size.width.saturating_sub(width + edge) as i32,
+                top as i32,
+            )
+            .into(),
+            size: PhysicalSize::new(width, height).into(),
+        })?;
+        engine::round(view, width as i32, height as i32, (10. * scale) as i32)?;
+        view.set_visible(true)?;
+        engine::raise(view)?;
+        if focus {
+            view.focus()?;
+        }
+        Ok(())
+    }
+
+    fn send_icons(&self, icons: &serde_json::Value) -> Result<()> {
+        for view in [&self.shell, &self.popup_view] {
+            view.evaluate_script(&format!("window.addIcons?.({icons})"))?;
+        }
+        Ok(())
+    }
+
+    fn show_popup(&self) -> Result<()> {
+        let Some(popup) = self.popup.as_ref().filter(|popup| popup.height > 0.) else {
+            self.popup_view.set_visible(false)?;
+            return Ok(());
+        };
+        let scale = self.window.scale_factor() * self.options.scale();
+        let size = self.window.inner_size();
+        let pixels = |length: f64| (length.max(0.) * scale).round() as u32;
+        let (left, top) = (pixels(popup.x), pixels(popup.y));
+        let width = pixels(popup.width)
+            .min(size.width.saturating_sub(left))
+            .max(1);
+        // A short window scrolls the menu.
+        let height = pixels(popup.height)
+            .min(size.height.saturating_sub(top + pixels(8.)))
+            .max(1);
+        self.popup_view.set_bounds(Rect {
+            position: PhysicalPosition::new(left as i32, top as i32).into(),
+            size: PhysicalSize::new(width, height).into(),
+        })?;
+        engine::round(
+            &self.popup_view,
+            width as i32,
+            height as i32,
+            pixels(12.) as i32,
+        )?;
+        self.popup_view.set_visible(true)?;
+        engine::raise(&self.popup_view)
+    }
+
     fn render(&self) -> Result<()> {
         let library = if let Some(Panel::Library(list, page)) = self.panel {
             let mut rows = self.profile.entries(list, page)?;
@@ -1072,12 +1560,23 @@ impl App {
             "options":self.options,
             "update":self.update,
             "version":env!("CARGO_PKG_VERSION"),
+            "maximized":self.maximized,
+            "bookmarked":self.spaces.tabs().items.iter().find(|tab| tab.id == self.spaces.tabs().active)
+                .is_some_and(|tab| !tab.url.is_empty() && self.profile.bookmarked(&tab.url).unwrap_or(false)),
+            "arrivals":!self.downloads.borrow().items().is_empty(),
+            "extensions":matches!(self.panel, Some(Panel::Extensions)).then(|| serde_json::json!({
+                "items":self.extensions,"busy":self.extension_busy,"error":self.extension_error})),
+            "transfers":self.downloads.borrow().running(None),
+            "menu":self.popup.as_ref().is_some_and(|popup| popup.menu),
             "draft":self.draft,
             "home":!self.pages.contains_key(&self.spaces.tabs().active)
         });
         self.shell
             .evaluate_script(&format!("window.render?.({state})"))?;
-        Ok(())
+        self.popup_view
+            .evaluate_script(&format!("window.render?.({state})"))?;
+        self.show_popup()?;
+        self.show_extension_page(false)
     }
 }
 

@@ -19,9 +19,18 @@ pub enum Backdrop {
     Lines,
     Glow,
     Plain,
+    // Wallpapers from ui/scenes.js.
+    Dusk,
+    Aurora,
+    Forest,
+    Sakura,
+    Lighthouse,
+    Winter,
+    City,
+    Dunes,
 }
 
-/// Toolbar buttons that can be hidden. Every one of them is also in Rux Command.
+/// Toolbar buttons that can be shown or hidden. Every one of them is also in the menu.
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum Part {
@@ -54,7 +63,10 @@ pub struct Options {
     pub radius: u8,
     pub font: Font,
     pub backdrop: Backdrop,
-    pub hidden: Vec<Part>,
+    /// Color the window to match the wallpaper while the theme is the system one.
+    pub tint: bool,
+    /// Extra buttons. Everything else is in the menu.
+    pub shown: Vec<Part>,
     /// Heading of the start page.
     pub title: String,
     pub links: Vec<Link>,
@@ -79,15 +91,18 @@ impl Default for Options {
             left: false,
             compact: false,
             size: 100,
-            radius: 8,
+            radius: 10,
             font: Font::System,
-            backdrop: Backdrop::Dots,
-            hidden: Vec::new(),
+            backdrop: Backdrop::Dusk,
+            tint: true,
+            shown: vec![Part::Bookmark, Part::Translate],
             title: "Rux".into(),
             links: vec![
+                link("YouTube", "https://www.youtube.com/"),
+                link("VK", "https://vk.com/"),
+                link("Telegram", "https://web.telegram.org/"),
+                link("GitHub", "https://github.com/"),
                 link("Wikipedia", "https://www.wikipedia.org/"),
-                link("MDN Web Docs", "https://developer.mozilla.org/"),
-                link("Codeberg", "https://codeberg.org/"),
             ],
             page_zoom: 100,
             sleep: 10,
@@ -102,7 +117,7 @@ impl Options {
     pub fn valid(&self) -> bool {
         (80..=150).contains(&self.size)
             && self.radius <= 20
-            && self.hidden.len() <= 8
+            && self.shown.len() <= 8
             && self.title.chars().count() <= 24
             && self.links.len() <= 12
             && self.links.iter().all(|link| {
@@ -116,13 +131,13 @@ impl Options {
 
     /// Heights of the tab row and the toolbar match `--row` and `--tools` in options.css.
     pub fn header(&self) -> f64 {
-        let (strip, tools) = if self.compact { (34., 42.) } else { (40., 50.) };
+        let (strip, tools) = if self.compact { (36., 42.) } else { (42., 48.) };
         if self.left { tools } else { strip + tools }
     }
 
     /// Width of the tab column, `--side` in options.css.
     pub fn side(&self) -> f64 {
-        if self.left { 220. } else { 0. }
+        if self.left { 240. } else { 0. }
     }
 
     pub fn scale(&self) -> f64 {
@@ -169,7 +184,7 @@ mod tests {
         let next = Options {
             left: true,
             size: 120,
-            hidden: vec![Part::Split],
+            shown: vec![Part::Split],
             ..Options::default()
         };
         assert!(next.valid());

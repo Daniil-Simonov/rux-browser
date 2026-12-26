@@ -1,9 +1,11 @@
 // Base browser scenarios in the real window: node --test tests/gui/base.mjs
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { readdirSync, readFileSync } from 'node:fs';
+import { execFileSync } from 'node:child_process';
+import { createHash, generateKeyPairSync } from 'node:crypto';
+import { mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { site, sleep, template, until } from './harness.mjs';
+import { Session, site, sleep, template, until } from './harness.mjs';
 
 const urls = async rux => (await rux.state()).tabs.items.map(t => t.url);
 
@@ -126,10 +128,10 @@ test('base browser', { concurrency: 3 }, async t => {
     scenario('unsaved edits survive a language change', async (rux, web) => {
       for (const n of ['one', 'two', 'three']) await rux[n === 'one' ? 'open' : 'openNew'](web.url + '/' + n, 'QA ' + n);
       const js = code => rux.shell.eval(code);
-      const language = async () => { const old = (await rux.state()).prefs.language; await rux.shell.click('#language');
+      const language = async () => { const old = (await rux.state()).prefs.language; await rux.send('language');
         await until(async () => (await rux.state()).prefs.language !== old, 'language'); };
       const type = (id, value) => js(`{const e=document.getElementById('${id}');e.value='${value}';e.dispatchEvent(new Event('input'));e.dispatchEvent(new Event('change'));}`);
-      await rux.shell.click('#spaces');
+      await rux.send('spaces');
       await until(() => js(`!spacePanel.hidden`), 'workspaces');
       await rux.shell.click('#spaceList button:nth-of-type(3)');
       await type('spaceName', 'Unsaved');
@@ -138,7 +140,7 @@ test('base browser', { concurrency: 3 }, async t => {
       await rux.shell.click('#spaceSubmit');
       await until(async () => (await rux.state()).spaces.items[0].label.name === 'Unsaved', 'renamed');
 
-      await rux.shell.click('#split');
+      await rux.send('splitPanel');
       await until(() => js(`!splitPanel.hidden`), 'split');
       const view = () => js(`[orientation.value,...[...paneList.children].map(r=>r.querySelector('input').checked+r.querySelector('select').value)]`);
       await js(`for(const c of paneList.querySelectorAll('input')) if(!c.checked) c.click()`);
@@ -149,7 +151,7 @@ test('base browser', { concurrency: 3 }, async t => {
       await rux.shell.click('#applySplit');
       await until(async () => { const s = (await rux.state()).tabs.split; return s?.rows && s.ids.length === 3; }, 'three panes applied');
 
-      await rux.shell.click('#groups');
+      await rux.send('groups');
       await until(() => js(`!groupPanel.hidden`), 'groups');
       await type('groupName', 'Draft');
       await language();
@@ -199,10 +201,16 @@ test('base browser', { concurrency: 3 }, async t => {
       await until(() => visits().length >= 4, 'visits');
       assert.deepEqual(visits(), expected);
 
-      await rux.shell.click('#bookmark');
+      const star = () => rux.shell.eval('bookmark.getAttribute("aria-pressed")');
+      for (const on of ['true', 'false', 'true']) {
+        await rux.shell.click('#bookmark');
+        await until(async () => await star() === on, 'star ' + on);
+        assert.equal(rux.sql('SELECT url FROM bookmarks').length, on === 'true' ? 1 : 0);
+      }
+      await rux.send('library', { list: 'bookmarks', page: 0 });
       const rows = async count => until(async () => (await rux.state()).library?.rows.length === count, count + ' rows');
       await rows(1);
-      await rux.shell.click('#library');
+      await rux.send('library', { list: 'history', page: 0 });
       await until(() => rux.shell.eval('!clearHistory.hidden'), 'clear button');
       await rux.shell.click('#clearHistory');
       await sleep(200);
@@ -213,7 +221,7 @@ test('base browser', { concurrency: 3 }, async t => {
       await rux.shell.click('#bookmarks');
       await rows(1);
       const openBookmarks = async () => {
-        await rux.shell.click('#library');
+        await rux.send('library', { list: 'history', page: 0 });
         await until(() => rux.shell.eval('!desk.hidden'), 'library');
         await rux.shell.click('#bookmarks');
       };
@@ -221,7 +229,7 @@ test('base browser', { concurrency: 3 }, async t => {
       await rux.wait(t => t.title === 'QA two', 'restored');
       await sleep(300);
       assert.deepEqual(visits(), expected, 'restoring a tab is not a visit');
-      await rux.shell.click('#library');
+      await rux.send('library', { list: 'history', page: 0 });
       await rows(4);
       await rux.shell.click('#rows .entry button:last-child');
       await rows(3);
@@ -351,6 +359,139 @@ test('base browser', { concurrency: 3 }, async t => {
       await rux.wait(t => t.error === 'crashed', 'crash on the whole screen');
       await until(() => rux.shell.eval('document.visibilityState==="visible"&&innerWidth<screen.width'), 'the panel is back');
     }),
+    scenario('extensions are installed after a question, work, open pages and go away', async (rux, web) => {
+      const js = code => rux.shell.eval(code), folder = join(rux.dir, 'source');
+      mkdirSync(folder);
+      const write = (name, text) => writeFileSync(join(folder, name), text);
+      write('manifest.json', JSON.stringify({ manifest_version: 3, name: 'QA extension', version: '1.0', action: { default_popup: 'popup.html' }, options_page: 'options.html',
+        content_scripts: [{ matches: ['http://127.0.0.1/*'], js: ['mark.js'], run_at: 'document_end' }] }));
+      write('mark.js', 'document.documentElement.dataset.mark="on"');
+      write('popup.html', '<!doctype html><title>QA popup</title><body style="width:300px;height:200px;margin:0">popup');
+      write('options.html', '<!doctype html><title>QA options</title>options');
+      const items = async () => (await rux.state()).extensions?.items ?? [];
+      const mark = async () => { await rux.send('dismiss'); await rux.send('reload'); await sleep(400); return (await rux.page(web.url + '/one')).eval('document.documentElement.dataset.mark??""'); };
+      const stored = () => readdirSync(join(rux.data, 'Extensions'));
+      await rux.open(web.url + '/one', 'QA one');
+
+      await rux.shell.click('#extensions');
+      await until(() => js('!!document.getElementById("extensionValue")'), 'panel');
+      await js(`extensionValue.value='C:/missing/folder'`);
+      await rux.shell.click('#extensionInstall');
+      await until(() => js('extensionStatus.textContent!==""'), 'wrong source');
+      const install = async () => { await until(() => js('!extensionInstall.disabled'), 'ready'); await js(`extensionValue.value=${JSON.stringify(folder)}`); await rux.shell.click('#extensionInstall'); };
+      await install();
+      await rux.answer(2);
+      await until(async () => !(await rux.state()).extensions.busy && stored().length === 0, 'refused');
+      assert.deepEqual(await items(), []);
+      await install();
+      await rux.answer(1);
+      await until(async () => (await items())[0]?.enabled === true, 'installed');
+      assert.equal((await items())[0].name, 'QA extension');
+      await until(async () => await mark() === 'on', 'content script');
+
+      await rux.send('extensions');
+      await rux.shell.click('.openPopup');
+      const target = title => until(async () => (await rux.targets('Web')).find(t => t.title === title), title);
+      assert.match((await target('QA popup')).url, /^chrome-extension:/);
+      await rux.shell.click('.openOptions');
+      await target('QA options');
+      await until(async () => !(await rux.targets('Web')).some(t => t.title === 'QA popup'), 'one page at a time');
+
+      await rux.shell.click('.item input');
+      await until(async () => (await items())[0].enabled === false, 'off');
+      await until(async () => await mark() === '', 'no script');
+      await rux.restart();
+      await rux.send('extensions');
+      await until(async () => (await items())[0]?.enabled === false, 'still off after a restart');
+      await rux.shell.click('.item input');
+      await until(async () => (await items())[0].enabled === true, 'on');
+      await until(async () => await mark() === 'on', 'script again');
+
+      await rux.send('extensions');
+      await rux.shell.click('.removeItem');
+      await sleep(200);
+      assert.equal((await items()).length, 1, 'one press only asks');
+      await rux.shell.click('.removeItem');
+      await until(async () => (await items()).length === 0, 'removed');
+      assert.deepEqual([stored(), rux.sql('SELECT id FROM extensions')], [[], []]);
+      await until(async () => await mark() === '', 'gone');
+
+      // A CRX3 package: a header with the key and an ordinary archive after it.
+      const archive = join(rux.dir, 'source.zip'), crx = join(rux.dir, 'source.crx');
+      execFileSync(join(process.env.SystemRoot, 'System32', 'tar.exe'), ['-a', '-cf', archive, '-C', folder, '.']);
+      const { publicKey } = generateKeyPairSync('rsa', { modulusLength: 2048 }), key = publicKey.export({ type: 'spki', format: 'der' });
+      const hash = createHash('sha256').update(key).digest().subarray(0, 16);
+      const number = value => { const out = []; for (; value > 127; value >>>= 7) out.push(value & 127 | 128); return Buffer.from([...out, value]); };
+      const field = (tag, data) => Buffer.concat([number(tag << 3 | 2), number(data.length), data]);
+      const header = Buffer.concat([field(2, field(1, key)), field(10000, field(1, hash))]), sizes = Buffer.alloc(8);
+      sizes.writeUInt32LE(3, 0); sizes.writeUInt32LE(header.length, 4);
+      writeFileSync(crx, Buffer.concat([Buffer.from('Cr24'), sizes, header, readFileSync(archive)]));
+      await rux.send('extension', { action: { kind: 'add', value: crx } });
+      await rux.answer(1);
+      await until(async () => (await items())[0]?.enabled === true, 'package installed');
+      assert.equal((await items())[0].id, [...hash].map(b => String.fromCharCode(97 + (b >> 4), 97 + (b & 15))).join(''), 'the id comes from the key');
+      assert.equal(stored().length, 1, 'the archive is gone');
+    }),
+    scenario('menu, suggestions, wallpaper and window buttons', async (rux, web) => {
+      const js = code => rux.shell.eval(code);
+      const target = async () => (await rux.targets('Interface')).find(t => t.url.endsWith('popup.html'));
+      const popup = async () => Session.open((await target()).webSocketDebuggerUrl);
+      const view = await popup();
+      await until(() => js('!!document.querySelector("#scene svg")'), 'wallpaper');
+      assert.equal(await js('document.documentElement.hasAttribute("data-custom")'), true, 'colors match the wallpaper');
+      await rux.shell.click('#customize');
+      await rux.shell.click('#scenes [data-scene=winter]');
+      await until(async () => (await rux.state()).options.backdrop === 'winter', 'other wallpaper');
+      await rux.shell.click('#lookClose');
+      await rux.shell.click('#addLink button');
+      await js(`linkName.value='Один';linkUrl.value='${web.url}/one'`);
+      await rux.shell.click('#linkSave');
+      await until(async () => (await rux.state()).options.links.length === 6, 'link added');
+
+      await rux.open(web.url + '/one', 'QA one');
+      await rux.openNew(web.url + '/two', 'QA two');
+      await rux.shell.click('#menu');
+      await until(async () => (await rux.state()).menu && await view.eval('document.visibilityState==="visible"&&!menuList.hidden'), 'menu');
+      assert.equal(await view.eval('menuList.scrollHeight<=innerHeight||document.body.scrollHeight>innerHeight'), true);
+      await view.click('[data-op=togglePin]');
+      await rux.wait((t, s) => t.pinned && !s.menu, 'chosen in the menu');
+      await rux.send('togglePin');
+
+      const type = text => js(`address.focus();address.value=${JSON.stringify(text)};address.dispatchEvent(new Event('input'))`);
+      await type('qa one');
+      await until(() => view.eval('document.visibilityState==="visible"&&suggestList.children.length>1&&!suggestList.hidden'), 'suggestions');
+      await until(() => view.eval('/QA one/.test(suggestList.children[1].textContent)'), 'open tab first');
+      await rux.shell.call('Input.dispatchKeyEvent', { type: 'keyDown', key: 'ArrowDown', code: 'ArrowDown', windowsVirtualKeyCode: 40 });
+      await rux.shell.call('Input.dispatchKeyEvent', { type: 'keyDown', key: 'ArrowDown', code: 'ArrowDown', windowsVirtualKeyCode: 40 });
+      await until(() => view.eval('suggestList.children[1].getAttribute("aria-selected")==="true"'), 'selected');
+      await rux.shell.call('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13, text: '\r' });
+      await rux.wait((t, s) => t.title === 'QA one' && s.tabs.items.length === 2, 'the open tab instead of a copy');
+      await until(async () => await view.eval('document.visibilityState') === 'hidden', 'list closed');
+
+      const width = await js('innerWidth');
+      await rux.shell.click('#maximize');
+      await until(async () => (await rux.state()).maximized && await js('innerWidth') > width, 'maximized');
+      await rux.shell.click('#maximize');
+      await until(async () => !(await rux.state()).maximized && await js('innerWidth') === width, 'restored');
+      const { id } = await target();
+      view.call('Page.crash').catch(() => {});
+      await until(async () => { const next = await target(); return next && next.id !== id; }, 'a new popup view');
+      await sleep(300);
+      await rux.shell.click('#menu');
+      await until(async () => (await rux.state()).menu, 'menu after a crash');
+      const again = await popup();
+      await until(() => again.eval('menuList.children.length>5'), 'drawn again');
+      await again.click('[data-op=window]');
+      await until(() => rux.exit === 0, 'exit from the menu');
+    }),
+    scenario('reload right after the start does not leave an empty tab', async (rux, web) => {
+      await rux.open(web.url + '/one', 'QA one');
+      for (let i = 0; i < 2; i++) {
+        await rux.restart();
+        await rux.send('reload');
+        await until(async () => (await rux.targets('Web')).some(t => t.url === web.url + '/one'), 'the page is opened');
+      }
+    }),
     scenario('look, links, passwords and translation follow the settings', async (rux, web) => {
       const js = code => rux.shell.eval(code);
       const set = (id, value) => js(`{const e=document.getElementById('${id}');typeof e.checked==='boolean'&&e.type==='checkbox'?e.checked=${JSON.stringify(value)}:e.value=${JSON.stringify(String(value))};e.dispatchEvent(new Event('change'))}`);
@@ -365,14 +506,15 @@ test('base browser', { concurrency: 3 }, async t => {
       await until(() => js('!!document.getElementById("opt-left")'), 'settings');
       await set('opt-left', true);
       await option('left', true);
-      await set('part-split', false);
-      await option('hidden', ['split']);
+      assert.equal(await js('getComputedStyle(split).display'), 'none');
+      await set('part-split', true);
+      await option('shown', ['split', 'bookmark', 'translate']);
       await set('opt-title', 'Мой старт');
       await option('title', 'Мой старт');
       await js(`linkList.value='Два | ${web.url}/two\\nплохо | file:///C:/a'`);
       await rux.shell.click('#saveLinks');
       assert.match(await js('linkStatus.textContent'), / 2$/);
-      assert.equal((await rux.state()).options.links.length, 3);
+      assert.equal((await rux.state()).options.links.length, 5);
       await js(`linkList.value='Два | ${web.url}/two'`);
       await rux.shell.click('#saveLinks');
       await option('links', [{ name: 'Два', url: web.url + '/two' }]);
@@ -384,8 +526,8 @@ test('base browser', { concurrency: 3 }, async t => {
       await rux.shell.click('#dismiss');
       await rux.send('reload');
       await rux.wait(t => !t.error, 'no notice');
-      await until(async () => { const [w, h] = (await inner()).split(',').map(Number); return Math.abs(width - w - 220) < 2 && Math.abs(h - height - 40) < 40; }, 'page beside the tab column');
-      assert.equal(await js('getComputedStyle(split).display'), 'none');
+      await until(async () => { const [w, h] = (await inner()).split(',').map(Number); return Math.abs(width - w - 240) < 2 && Math.abs(h - height - 40) < 40; }, 'page beside the tab column');
+      assert.notEqual(await js('getComputedStyle(split).display'), 'none');
       // A click in the column reaches the panel while a page is on screen.
       await rux.openNew(web.url + '/two', 'QA two');
       await rux.shell.click('.tab:first-child button');
@@ -396,7 +538,7 @@ test('base browser', { concurrency: 3 }, async t => {
       await rux.send('closeActive');
       await rux.send('closeActive');
       await until(() => js('!home.hidden'), 'start page');
-      assert.deepEqual(await js('[startTitle.textContent,links.children.length]'), ['Мой старт', 1]);
+      assert.deepEqual(await js('[startTitle.textContent,links.children.length]'), ['Мой старт', 2]);
       await rux.shell.click('#links button');
       await rux.wait(t => t.title === 'QA two', 'quick link');
     }),

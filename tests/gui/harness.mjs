@@ -20,7 +20,7 @@ export async function until(check, what, timeout = 10000) {
   }
 }
 
-class Session {
+export class Session {
   static async open(url) {
     const s = new Session();
     s.pending = new Map(); s.id = 0;
@@ -88,9 +88,9 @@ export class Rux {
   async attach() {
     this.shell?.close();
     await until(async () => {
-      const target = (await this.targets('Interface')).find(t => t.url.startsWith('https://rux.localhost'));
+      const target = (await this.targets('Interface')).find(t => t.url === 'https://rux.localhost/');
       const session = target && await Session.open(target.webSocketDebuggerUrl);
-      try { await session.call('Runtime.evaluate', { expression: '1' }); } catch (error) { session.close(); throw error; }
+      try { await session.call('Runtime.evaluate', { expression: '1' }); } catch (error) { session?.close(); throw error; }
       return this.shell = session;
     }, 'shell', 20000);
     // Record every state pushed by Rust so tests can compare the model and the DOM.

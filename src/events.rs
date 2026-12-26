@@ -95,6 +95,37 @@ pub enum Command {
     Fullscreen,
     /// Shows the video of the page above other windows.
     Pip,
+    /// Opens the list of extensions.
+    Extensions,
+    Extension {
+        action: crate::extensions::Action,
+    },
+    Stop,
+    Window {
+        action: WindowAction,
+    },
+    /// Opens or closes the main menu below the point.
+    Menu {
+        x: f64,
+        y: f64,
+    },
+    /// Shows suggestions below an address field. No rows hide them.
+    Suggest {
+        x: f64,
+        y: f64,
+        width: f64,
+        rows: Vec<Suggestion>,
+        selected: Option<usize>,
+    },
+    /// A suggestion was clicked.
+    Pick {
+        index: usize,
+    },
+    PopupSize {
+        height: f64,
+    },
+    /// The menu lost the focus.
+    PopupBlur,
     Options {
         options: crate::storage::Options,
     },
@@ -115,6 +146,25 @@ pub enum Command {
     Language,
 }
 
+#[derive(Debug, Clone, Copy, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum WindowAction {
+    Minimize,
+    Maximize,
+    Close,
+    /// Resize by the upper edge, which the panel covers.
+    Edge,
+}
+
+#[derive(Debug, Deserialize, serde::Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct Suggestion {
+    kind: String,
+    title: String,
+    detail: String,
+    url: String,
+}
+
 #[derive(Debug)]
 pub enum Event {
     Command(Command),
@@ -133,6 +183,21 @@ pub enum Event {
     /// The panel stopped. `true` when its whole engine exited, not only the page.
     ShellLost(bool),
     Audio(Id, bool),
+    Loading(Id, bool),
+    /// Address of the page and its icon as a data address.
+    Icon(String, String),
+    /// An extension is unpacked and waits for consent.
+    ExtensionReady(Result<crate::extensions::Package, &'static str>),
+    /// The engine loaded an extension and gave it an id.
+    ExtensionAdded(crate::extensions::Package, Option<String>),
+    /// Ids of the loaded extensions and whether they are on.
+    ExtensionList(Vec<(String, bool)>),
+    ExtensionChanged,
+    ExtensionRemoved(String, bool),
+    /// A page of an extension told its size, or `None` when it closed itself.
+    ExtensionPage(Option<(f64, f64)>),
+    /// The view with the menu and suggestions stopped.
+    PopupLost,
     Zoomed(Id, u16),
     /// The page shows a video or another element on the whole screen.
     Video(Id, bool),

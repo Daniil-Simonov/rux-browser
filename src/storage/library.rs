@@ -103,6 +103,19 @@ impl Profile {
         Ok(sender)
     }
 
+    pub fn remove_bookmark(&self, url: &str) -> Result<bool> {
+        Ok(self
+            .db
+            .execute("DELETE FROM bookmarks WHERE url=?1", [url])?
+            > 0)
+    }
+
+    pub fn bookmarked(&self, url: &str) -> Result<bool> {
+        self.db
+            .prepare_cached("SELECT 1 FROM bookmarks WHERE url=?1")?
+            .exists([url])
+    }
+
     pub fn record(&self, list: Collection, url: &str, title: &str) -> Result<()> {
         if !navigation::allowed(url) {
             return Ok(());

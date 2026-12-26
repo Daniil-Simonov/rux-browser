@@ -4,32 +4,32 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Rux Browser</title>
-<link rel="stylesheet" href="/themes.css">
-<link rel="stylesheet" href="/shell.css">
-<link rel="stylesheet" href="/tabs.css">
-<link rel="stylesheet" href="/dashboard.css">
-<link rel="stylesheet" href="/commands.css">
-<link rel="stylesheet" href="/spaces.css">
-<link rel="stylesheet" href="/options.css">
+<link rel="stylesheet" href="/style.css">
 </head>
 <body>
 <header>
-<div class="strip"><button id="commands" class="icon"><span class="mark small" aria-hidden="true"></span></button><button id="spaces" class="icon"></button><div id="tabs" role="tablist"></div><button id="new" class="icon">＋</button><button id="split" class="icon">◫</button><button id="groups" class="icon">▤</button><button id="pin" class="icon"><span aria-hidden="true"></span></button></div>
+<div class="edge" id="edge"></div>
+<div class="strip"><button id="commands" class="icon"><span class="mark small" aria-hidden="true"></span></button><button id="spaces" class="icon"></button><div id="tabs" role="tablist"></div><button id="new" class="icon"></button><span class="space"></span></div>
 <div class="tools">
-<button id="back" class="icon">←</button><button id="forward" class="icon">→</button><button id="reload" class="icon">↻</button>
-<form id="bar"><span class="glass" aria-hidden="true"></span><input id="address" autocomplete="off" spellcheck="false" maxlength="8192"></form>
-<button id="zoom" hidden></button><button id="bookmark" class="icon">☆</button><button id="library" class="icon">☰</button><button id="translate" class="icon"><b aria-hidden="true">Aя</b></button><button id="theme" class="icon">◐</button><button id="language">EN</button><button id="update" hidden></button>
+<button id="back" class="icon"></button><button id="forward" class="icon"></button><button id="reload" class="icon"></button>
+<form id="bar"><span id="siteIcon"></span><input id="address" autocomplete="off" spellcheck="false" maxlength="8192"><button type="button" id="zoom" hidden></button><button type="button" id="bookmark" class="icon"></button></form>
+<button id="install" class="pill" hidden></button><button id="update" class="pill" hidden></button>
+<button id="translate" class="icon"></button><button id="split" class="icon"></button><button id="groups" class="icon"></button><button id="pin" class="icon"></button><button id="theme" class="icon"></button><button id="language" class="icon"></button><button id="arrivals" class="icon"></button><button id="extensions" class="icon"></button><button id="menu" class="icon"></button>
 </div>
+<div id="controls"><button id="minimize"></button><button id="maximize"></button><button id="quit"></button></div>
 <div id="status" role="status" hidden></div>
-<form id="newTab" hidden><span class="glass" aria-hidden="true"></span><input id="newQuery" autocomplete="off" spellcheck="false" maxlength="8192"><span id="newError" role="status"></span><button type="button" id="newClose" class="icon">×</button></form>
+<form id="newTab" hidden><span class="lead" data-glyph="search"></span><input id="newQuery" autocomplete="off" spellcheck="false" maxlength="8192"><span id="newError" role="status"></span><button type="button" id="newClose" class="icon"></button></form>
 </header>
 <main id="home">
+<div id="scene" aria-hidden="true"></div>
+<div id="stage">
 <div class="start">
-<div class="brand"><span class="mark hero" aria-hidden="true"></span><h1><b id="startTitle">Rux</b><span>.</span></h1></div>
-<form id="searchbar"><span class="glass" aria-hidden="true"></span><input id="query" autocomplete="off" spellcheck="false" maxlength="8192"><button id="submit" class="go">→</button></form>
+<div class="brand"><span class="mark hero" aria-hidden="true"></span><h1 id="startTitle">Rux</h1></div>
+<form id="searchbar"><span class="lead" data-glyph="search"></span><input id="query" autocomplete="off" spellcheck="false" maxlength="8192"><button id="submit" class="go"></button></form>
 <div id="widgetGrid">
-<section id="widget-quick"><h2 id="quick"></h2>
+<section id="widget-quick"><h2 id="quick" class="quiet"></h2>
 <div class="links" id="links"></div>
+<form id="linkForm" class="glassy" hidden><input id="linkName" maxlength="40" autocomplete="off"><input id="linkUrl" maxlength="2000" autocomplete="off" spellcheck="false" required><button id="linkSave" class="primary"></button><button type="button" id="linkCancel" class="icon"></button></form>
 </section>
 <section id="dashboard" aria-labelledby="dashboardTitle">
 <h2 id="dashboardTitle">Rux Dashboard</h2>
@@ -41,82 +41,93 @@
 </div>
 <div id="dashList" hidden></div>
 </section>
-<section id="widget-clock" hidden><time id="clockTime"></time><span id="clockDate"></span></section>
 <section id="widget-favorites" hidden><h2></h2><div class="dashEntries"></div></section>
 <section id="widget-recent" hidden><h2></h2><div class="dashEntries"></div></section>
 <section id="widget-note" hidden><h2></h2><textarea id="dashNote" maxlength="4000" spellcheck="false"></textarea>
 <div class="editActions"><button id="saveNote"></button><span id="noteStatus" role="status"></span></div></section>
 </div>
-<details id="widgetEditor">
-<summary id="widgetHeading"></summary>
-<div id="widgetControls"></div>
-<div class="editActions"><label><input id="useTint" type="checkbox"> <span id="tintLabel"></span></label>
-<input id="dashTint" type="color" value="#529adc"><button id="applyTint"></button></div>
-</details>
 </div>
+<section id="widget-clock" hidden><time id="clockTime"></time><span id="clockDate"></span></section>
+<button id="customize" class="glassy"></button>
+</div>
+<aside id="lookPanel" hidden aria-labelledby="lookTitle">
+<div class="panelHead"><h2 id="lookTitle"></h2><button id="lookClose" class="icon"></button></div>
+<h3 id="sceneHeading"></h3><div id="scenes"></div>
+<h3 id="setHeading"></h3><div id="sets"></div>
+<div id="lookSwitches" class="card"></div>
+<h3 id="widgetHeading"></h3>
+<div id="widgetControls" class="card"></div>
+<button id="allSettings" class="wide"></button>
+</aside>
 </main>
 <section id="commandPanel" hidden aria-labelledby="commandTitle">
-<div class="commandHead"><h2 id="commandTitle">Rux Command</h2><button class="icon" id="commandClose">×</button></div>
+<div class="commandHead"><h2 id="commandTitle">Rux Command</h2><button class="icon" id="commandClose"></button></div>
 <input role="combobox" id="commandQuery" aria-controls="commandResults" aria-autocomplete="list" aria-expanded="true" autocomplete="off" spellcheck="false" maxlength="160">
 <div id="commandResults" role="listbox"></div>
 <p role="status" id="commandHint"></p>
 </section>
-<section id="splitPanel" hidden aria-labelledby="splitTitle">
-<div class="groupRow"><h1 id="splitTitle">Rux Split</h1><button id="splitClose" class="icon">×</button></div>
+<section id="splitPanel" class="sheet" hidden aria-labelledby="splitTitle">
+<div class="groupRow"><h1 id="splitTitle">Rux Split</h1><button id="splitClose" class="icon"></button></div>
 <p id="splitHint"></p>
-<div class="editActions"><select id="orientation"></select><button id="applySplit"></button><button id="endSplit"></button></div>
+<div class="editActions"><select id="orientation"></select><button id="applySplit" class="primary"></button><button id="endSplit"></button></div>
 <div id="paneList"></div>
 </section>
-<section id="spacePanel" hidden aria-labelledby="spaceTitle">
-<div class="groupRow"><h1 id="spaceTitle"></h1><button id="spaceClose" class="icon">×</button></div>
+<section id="spacePanel" class="sheet" hidden aria-labelledby="spaceTitle">
+<div class="groupRow"><h1 id="spaceTitle"></h1><button id="spaceClose" class="icon"></button></div>
 <p id="spaceInfo"></p>
 <form id="spaceForm" class="groupRow">
 <input id="spaceName" required maxlength="40" autocomplete="off">
 <select id="spaceColor"></select><select id="spaceIcon"></select>
-<button id="spaceSubmit"></button><button type="button" id="spaceReset" hidden>×</button>
+<button id="spaceSubmit" class="primary"></button><button type="button" id="spaceReset" class="icon" hidden></button>
 </form>
 <div id="spaceList"></div>
 </section>
-<section id="groupPanel" hidden aria-labelledby="groupHeading">
-<div class="groupRow"><h1 id="groupHeading"></h1><button id="groupClose" class="icon">×</button></div>
+<section id="groupPanel" class="sheet" hidden aria-labelledby="groupHeading">
+<div class="groupRow"><h1 id="groupHeading"></h1><button id="groupClose" class="icon"></button></div>
 <p id="groupInfo"></p>
 <form id="groupForm" class="groupRow">
 <input id="groupName" autocomplete="off" maxlength="40" required>
 <select id="groupColor"></select>
 <button id="groupSubmit" class="primary"></button>
-<button id="groupReset" type="button" hidden>×</button>
+<button id="groupReset" type="button" class="icon" hidden></button>
 </form>
 <div id="groupList"></div>
 <h2 id="moveHeading"></h2>
 <div id="moveList"></div>
 </section>
 <section id="desk" hidden aria-labelledby="deskTitle">
-<div class="deskNav"><button id="history"></button><button id="bookmarks"></button><button id="downloads"></button><button id="settings"></button><button id="dismiss" class="icon">×</button></div>
-<h1 id="deskTitle"></h1><div id="rows"></div>
+<nav class="deskNav"><button id="history" data-glyph="history"></button><button id="bookmarks" data-glyph="star"></button><button id="downloads" data-glyph="download"></button><button id="addons" data-glyph="puzzle"></button><button id="settings" data-glyph="settings"></button><div id="sections" hidden></div></nav>
+<div class="deskBody">
+<div class="deskHead"><h1 id="deskTitle"></h1><button id="clearHistory"></button><button id="dismiss" class="icon"></button></div>
+<div id="rows"></div>
+<div class="paging" id="paging"><button id="prevPage" class="icon"></button><button id="nextPage" class="icon"></button></div>
 <div id="transfers" hidden></div>
+<div id="extensionPanel" hidden></div>
 <div id="options" hidden>
-<h2 id="themeHeading">Rux Themes</h2>
+<section class="block"><h2 id="themeHeading">Rux Themes</h2>
 <div id="palettes" role="group" aria-labelledby="themeHeading">
 <button data-palette="system"></button><button data-palette="light"></button>
 <button data-palette="dark"></button><button data-palette="sand"></button><button data-palette="ocean"></button>
 </div>
-<details id="customTheme">
+<details id="customTheme" class="card">
 <summary id="customLabel"></summary>
 <div id="colors">
 <label><span id="accentLabel"></span><input id="accent" type="color"></label>
 <label><span id="backgroundLabel"></span><input id="background" type="color"></label>
 <label><span id="panelLabel"></span><input id="panel" type="color"></label>
 </div>
-<div class="editActions"><button id="preview"></button><button id="apply"></button><button id="cancelTheme"></button><button id="resetTheme"></button></div>
+<div class="editActions"><button id="preview"></button><button id="apply" class="primary"></button><button id="cancelTheme"></button><button id="resetTheme"></button></div>
 <textarea id="themeJson" aria-label="JSON" placeholder="JSON" maxlength="1024" spellcheck="false"></textarea>
 <div class="editActions"><button id="importTheme"></button><button id="exportTheme"></button></div>
 <p role="status" id="themeStatus"></p>
-</details>
+</details></section>
+<div id="custom"></div>
+<section class="block"><h2 id="startHeading"></h2><div class="card">
 <label><span id="engineLabel"></span><select id="searchEngine"><option value="duckduckgo">DuckDuckGo</option><option value="google">Google</option><option value="bing">Bing</option></select></label>
 <label><span id="restoreLabel"></span><input type="checkbox" id="restore"></label>
-<div id="custom"></div>
+</div></section>
 </div>
-<div class="paging" id="paging"><button id="prevPage">←</button><button id="nextPage">→</button><button id="clearHistory"></button></div>
+</div>
 </section>
 <script type="module" src="/shell.js"></script>
 </body></html>

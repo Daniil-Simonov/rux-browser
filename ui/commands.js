@@ -1,3 +1,4 @@
+import { setIcon } from './icons.js';
 const labels = {
   ru:{translate:'Перевести страницу',reopen:'Вернуть закрытую вкладку',pip:'Видео поверх окон',full:'Во весь экран',zoomIn:'Увеличить страницу',zoomOut:'Уменьшить страницу',zoomReset:'Масштаб 100%',go:'Открыть', next:'Следующая вкладка', prev:'Предыдущая вкладка',groups:'Группы вкладок',query:'Найти действие или вкладку',empty:'Совпадений нет',
       tab:'Вкладка',help:'↑ ↓  Выбор    Enter  Открыть    Esc  Закрыть'},
@@ -17,7 +18,9 @@ export function commandList(tabs,l,language) {
     {title:l.history,op:'library',args:{list:'history',page:0},hint:'Ctrl+H'},
     {title:l.downloads,op:'downloads',hint:'Ctrl+J'},
     {title:l.settings,op:'settings',hint:'Rux Themes'},
+    {title:language==='ru'?'Расширения':'Extensions',op:'extensions'},
     {title:words.translate,op:'translate'},
+    {title:l.language,op:'language'},
     {title:words.reopen,op:'reopen',hint:'Ctrl+Shift+T'},
     {title:words.pip,op:'pip',hint:'Ctrl+Shift+X'},
     {title:words.full,op:'fullscreen',hint:'F11'},
@@ -89,6 +92,7 @@ export function renderCommands({open,tabs,l,language,send,byId,label}) {
   trigger.onclick = () => send('palette');
   label(trigger,'Rux Command (Ctrl+K)');
   trigger.setAttribute('aria-expanded',String(open));
+  setIcon(byId('commandClose'),'close');
   panel.hidden = !open;
   if (!open) {
     if (!initial) {

@@ -24,7 +24,7 @@ pub struct Dashboard {
 impl Default for Dashboard {
     fn default() -> Self {
         Self {
-            widgets: vec![Widget::Quick, Widget::Session],
+            widgets: vec![Widget::Quick, Widget::Clock],
             note: String::new(),
             background: None,
         }

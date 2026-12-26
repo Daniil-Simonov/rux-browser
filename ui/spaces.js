@@ -1,4 +1,5 @@
-const icons={home:'⌂',book:'▤',case:'▣',star:'★',leaf:'♧'};
+import { setIcon } from './icons.js';
+const icons=['home','book','case','star','leaf'];
 const colors=['green','blue','amber','rose','violet'];
 const labels={
  ru:{title:'Рабочие пространства',info:'Вкладки разделены, профиль общий. При удалении пространства страницы перейдут в оставшееся пространство без групп. Переключение — Ctrl+Alt+← и Ctrl+Alt+→.',
@@ -11,7 +12,8 @@ let signature='',editing=null,dirty=false;
 export function renderSpaces({spaces,tabs,open,l,language,send,byId,label}) {
   const words=labels[language], trigger=byId('spaces');
   const current=spaces.items.find(space=>space.id===spaces.current);
-  trigger.textContent=icons[current.label.icon];
+  setIcon(trigger,current.label.icon);
+  for(const id of ['spaceClose','spaceReset']) setIcon(byId(id),'close');
   trigger.dataset.color=current.label.color;
   label(trigger,words.title+' · '+current.label.name+' (Ctrl+Shift+E)');
   trigger.onclick=()=>send(open?'dismiss':'spaces');
@@ -35,7 +37,7 @@ export function renderSpaces({spaces,tabs,open,l,language,send,byId,label}) {
   label(byId('spaceClose'),l.dismiss);
   byId('spaceClose').onclick=()=>send('dismiss');
   color.replaceChildren(...colors.map((c,i)=>new Option(words.colors[i],c)));
-  icon.replaceChildren(...Object.entries(icons).map(([id,symbol],i)=>new Option(symbol+' '+words.icons[i],id)));
+  icon.replaceChildren(...icons.map((id,i)=>new Option(words.icons[i],id)));
   function edit(space) {
     editing=space?.id??null;
     dirty=false;
@@ -71,7 +73,7 @@ export function renderSpaces({spaces,tabs,open,l,language,send,byId,label}) {
       row.append(element);
       return element;
     }
-    const select=button(icons[space.label.icon]+' '+space.label.name+' · '+space.count,()=>dispatch({kind:'select',id}));
+    const select=button(space.label.name+' · '+space.count,()=>dispatch({kind:'select',id}));
     select.className='groupLabel';
     select.setAttribute('aria-current',String(id===spaces.current));
     button(words.move,()=>dispatch({kind:'move',target:id,tab:tabs.active})).disabled=id===spaces.current;

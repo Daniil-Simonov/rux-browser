@@ -11,11 +11,11 @@
 
 ## Правила владельца
 
-- Сейчас цель одна: стабильная база. Вкладки, адресная строка с поиском, назад/вперёд, закладки, история, загрузки, восстановление вкладок. Новые функции, включая Rux Notes, не начинать.
+- База готова, с 22.12.2026 владелец сам заказывает новые функции и вид. Без его просьбы новое, включая Rux Notes, не начинать.
 - Приоритет: вылеты и потеря данных, затем сломанное, затем недостающее в базе.
 - Одна задача за раз. После каждой: тесты, проверка запуска, обновление PROGRESS.md, коммит. По AGENTS.md кратко обновляются также STATUS.md и TASKS.md.
 - Изменилась структура: обнови карту здесь.
-- Не переписывать то, что работает, не менять дизайн без нужды.
+- Не переписывать то, что работает. Вид держать на уровне Chrome, Edge и Яндекса: иконки из `ui/icons.js`, а не символы Unicode.
 - Не говорить «готово» без проверки. Непроверенное так и называть.
 - Пароли, ключи, профили `RuxData` в git не добавлять.
 - Остановиться и спросить: смена движка или архитектуры, удаление функции или данных пользователя, платный сервис, отправка кода в интернет.
@@ -28,9 +28,14 @@
 | Команды панели и события движка | `src/events.rs` |
 | Создание страницы WebView2, события, сочетания клавиш, назад/вперёд | `src/engine.rs` (`page`, `history`, `shortcuts`) |
 | Адресная строка: адрес или поиск, допустимые схемы | `src/navigation.rs` (`resolve`, `allowed`), `ui/shell.js` |
-| Вкладки: порядок, выбор, закрытие, закрепление | `src/tabs.rs`, `ui/tabs.js`, `ui/tabs.css` |
+| Вкладки: порядок, выбор, закрытие, закрепление | `src/tabs.rs`, `ui/tabs.js` |
 | Строка новой вкладки по «+» | `src/app.rs` (`Draft`, `OpenNew`), `ui/shell.js` (`drawNewTab`), высота в `header_height` и `#newTab` |
 | Группы вкладок | `src/tabs/groups.rs`, `ui/tabs.js` |
+| Окно без заголовка, кнопки окна | `src/frame.rs` (рамка остаётся системной), `#controls` и `app-region` в `ui/style.css`, `Command::Window` |
+| Меню «⋮» и подсказки адреса | отдельный маленький WebView: `ui/popup.html`, `ui/popup.js`, `src/app.rs` (`Popup`, `show_popup`); список подсказок `ui/suggest.js` |
+| Иконки и значки сайтов | `ui/icons.js`, `src/storage/icons.rs`, `Event::Icon` |
+| Обои новой вкладки и их цвета | `ui/scenes.js`; имя обоев добавить в `Backdrop` (`src/storage/options.rs`) и в подписи `ui/options.js` |
+| Расширения | `src/extensions.rs` (источник, распаковка, описание), `src/storage/addons.rs`, `src/engine.rs` (`add_extension`, `extension_page`), `src/app.rs` (`extension`), `ui/extensions.js` |
 | Рабочие пространства, формат снимка сеанса | `src/tabs/spaces.rs`, `ui/spaces.js` |
 | Rux Split | `src/tabs/split.rs`, `ui/split.js` |
 | Профиль, миграции SQLite, настройки | `src/storage.rs` |
@@ -38,12 +43,13 @@
 | История и закладки | `src/storage/library.rs`, `ui/shell.js` (`drawLibrary`) |
 | Загрузки | `src/downloads.rs`, `ui/shell.js` (`drawTransfers`) |
 | Палитра Ctrl+K | `ui/commands.js`, поиск в `src/storage/library.rs` (`find`) |
-| Настройки вида, поведения, быстрые ссылки | `src/storage/options.rs` (`Options`), `ui/options.js`, `ui/options.css` (высоты панели совпадают с `Options::header`) |
+| Настройки вида, поведения, быстрые ссылки | `src/storage/options.rs` (`Options`), `ui/options.js`, `ui/style.css` (высоты `--row` и `--tools` совпадают с `Options::header`) |
 | Масштаб, звук, полный экран, видео поверх окон, сон вкладок, меню страницы, пароли | `src/engine.rs`, `src/app.rs` (`rest`, `immersive`) |
 | Перевод | `src/navigation.rs` (`translate_page`, `translate_text`), `Event::Translate` |
 | Обновление и выпуск | `src/update.rs`, `.github/workflows/release.yml` (метка `vX.Y.Z`), тест `tests/gui/update.mjs` |
-| Темы | `ui/themes.js`, `ui/themes.css` |
+| Темы | `ui/themes.js` (`colorsOf`, `paint`), начало `ui/style.css` |
 | Стартовая страница и виджеты | `ui/dashboard.js`, `ui/widgets.js`, `src/storage/dashboard.rs` |
+| Весь вид | `ui/style.css` |
 | Раздача ресурсов панели, CSP, проверка источника команд | `src/shell.rs`. Новый файл из `ui/` надо добавить в `asset` |
 | Разметка, строки RU/EN, связь с Rust | `ui/shell.html`, `ui/shell.js` (`strings`, `render`) |
 | Тесты | Rust рядом с кодом в `src/`, JS в `tests/*.mjs`, сервер страниц `tests/download_server.py` |

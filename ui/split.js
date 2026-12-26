@@ -1,3 +1,4 @@
+import { setIcon } from './icons.js';
 const strings={
  ru:{hint:'Откройте сайты в отдельных вкладках и выберите от двух до четырёх. Размеры задаются в долях. Для выбора области нажмите на её страницу или вкладку.',
    cols:'Рядом',rows:'Друг под другом',apply:'Применить',exit:'Завершить разделение',direction:'Расположение',size:'Размер'},
@@ -8,6 +9,8 @@ const strings={
 let previous='',applied='',draft=null;
 export function renderSplit({open,tabs,l,language,send,byId,label}) {
   const trigger=byId('split'), words=strings[language];
+  setIcon(trigger,'split');
+  setIcon(byId('splitClose'),'close');
   label(trigger,'Rux Split (Ctrl+Shift+S)');
   trigger.setAttribute('aria-pressed',String(!!tabs.split));
   trigger.onclick=()=>send(open?'dismiss':'splitPanel');

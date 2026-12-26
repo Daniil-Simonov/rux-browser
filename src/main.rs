@@ -4,6 +4,8 @@ mod app;
 mod downloads;
 mod engine;
 mod events;
+mod extensions;
+mod frame;
 mod navigation;
 mod shell;
 mod storage;

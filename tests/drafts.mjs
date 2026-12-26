@@ -18,7 +18,7 @@ class Element {
   focus() {}
   select() {}
 }
-globalThis.document = { createElement: () => new Element(), createDocumentFragment: () => new Element() };
+globalThis.document = { createElement: () => new Element(), createElementNS: () => new Element(), createDocumentFragment: () => new Element() };
 globalThis.Option = class { constructor(text, value) { Object.assign(this, { text, value }); } };
 
 function panel(render, state) {

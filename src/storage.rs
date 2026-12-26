@@ -1,5 +1,7 @@
 mod dashboard;
 pub use dashboard::Dashboard;
+mod addons;
+mod icons;
 mod library;
 mod options;
 pub use options::Options;
@@ -60,7 +62,7 @@ pub struct Profile {
     _instance: Option<fs::File>,
 }
 
-const SCHEMA_VERSION: i32 = 6;
+const SCHEMA_VERSION: i32 = 7;
 
 fn migrate(db: &mut Connection) -> Result<(), Box<dyn Error>> {
     // Take the write lock before reading the version so two starts cannot race.
@@ -104,6 +106,16 @@ fn migrate(db: &mut Connection) -> Result<(), Box<dyn Error>> {
     if version < 6 {
         tx.execute_batch("ALTER TABLE preferences ADD COLUMN options TEXT;")?;
         tx.pragma_update(None, "user_version", 6)?;
+    }
+    if version < 7 {
+        // Those who never chose a backdrop get the new default together with the new look.
+        tx.execute_batch(
+            "CREATE TABLE icons (host TEXT PRIMARY KEY, data TEXT NOT NULL);
+            CREATE TABLE extensions (id TEXT PRIMARY KEY, name TEXT NOT NULL, version TEXT NOT NULL, folder TEXT NOT NULL);
+            UPDATE preferences SET options=json_remove(options,'$.backdrop','$.radius')
+                WHERE json_valid(options) AND options->>'$.backdrop'='dots' AND options->>'$.radius'=8;",
+        )?;
+        tx.pragma_update(None, "user_version", 7)?;
     }
     tx.commit()?;
     Ok(())

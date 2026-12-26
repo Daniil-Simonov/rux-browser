@@ -22,6 +22,7 @@ pub struct Tab {
     pub audio: bool,
     pub muted: bool,
     pub sleeping: bool,
+    pub loading: bool,
     /// Page zoom in percent. Zero until the engine reports a change.
     pub zoom: u16,
 }

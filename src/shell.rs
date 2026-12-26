@@ -7,7 +7,9 @@ use tao::window::Window;
 use wry::{NewWindowResponse, WebContext, WebView, WebViewBuilderExtWindows, http::Response};
 
 const DOCUMENT: &str = "https://rux.localhost/";
-const CSP: &str = "default-src 'none'; script-src 'self'; style-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'";
+/// The menu and suggestions, a small view above the page.
+const POPUP: &str = "https://rux.localhost/popup.html";
+const CSP: &str = "default-src 'none'; script-src 'self'; style-src 'self'; img-src data:; base-uri 'none'; form-action 'none'; frame-ancestors 'none'";
 
 fn asset(path: &str) -> Option<(&'static str, &'static [u8])> {
     const JS: &str = "text/javascript; charset=utf-8";
@@ -17,29 +19,37 @@ fn asset(path: &str) -> Option<(&'static str, &'static [u8])> {
             "text/html; charset=utf-8",
             include_bytes!("../ui/shell.html"),
         ),
+        "/popup.html" => (
+            "text/html; charset=utf-8",
+            include_bytes!("../ui/popup.html"),
+        ),
+        "/style.css" => (CSS, include_bytes!("../ui/style.css")),
         "/shell.js" => (JS, include_bytes!("../ui/shell.js")),
         "/tabs.js" => (JS, include_bytes!("../ui/tabs.js")),
         "/dashboard.js" => (JS, include_bytes!("../ui/dashboard.js")),
-        "/shell.css" => (CSS, include_bytes!("../ui/shell.css")),
-        "/tabs.css" => (CSS, include_bytes!("../ui/tabs.css")),
-        "/themes.css" => (CSS, include_bytes!("../ui/themes.css")),
-        "/dashboard.css" => (CSS, include_bytes!("../ui/dashboard.css")),
         "/commands.js" => (JS, include_bytes!("../ui/commands.js")),
-        "/commands.css" => (CSS, include_bytes!("../ui/commands.css")),
         "/themes.js" => (JS, include_bytes!("../ui/themes.js")),
         "/widgets.js" => (JS, include_bytes!("../ui/widgets.js")),
         "/spaces.js" => (JS, include_bytes!("../ui/spaces.js")),
-        "/spaces.css" => (CSS, include_bytes!("../ui/spaces.css")),
         "/options.js" => (JS, include_bytes!("../ui/options.js")),
-        "/options.css" => (CSS, include_bytes!("../ui/options.css")),
         "/split.js" => (JS, include_bytes!("../ui/split.js")),
+        "/icons.js" => (JS, include_bytes!("../ui/icons.js")),
+        "/suggest.js" => (JS, include_bytes!("../ui/suggest.js")),
+        "/scenes.js" => (JS, include_bytes!("../ui/scenes.js")),
+        "/extensions.js" => (JS, include_bytes!("../ui/extensions.js")),
+        "/popup.js" => (JS, include_bytes!("../ui/popup.js")),
         _ => return None,
     })
 }
 
-pub fn create(window: &Window, context: &mut WebContext, proxy: &Proxy) -> Result<WebView> {
+fn view(
+    window: &Window,
+    context: &mut WebContext,
+    proxy: &Proxy,
+    document: &'static str,
+) -> Result<WebView> {
     let events = proxy.clone();
-    let shell = engine::base(context)
+    let view = engine::base(context)
         .with_https_scheme(true)
         .with_custom_protocol("rux".into(), |_, request| {
             let resource = (request.uri().host() == Some("localhost"))
@@ -55,26 +65,46 @@ pub fn create(window: &Window, context: &mut WebContext, proxy: &Proxy) -> Resul
                 .body(Cow::Borrowed(bytes))
                 .expect("static response headers")
         })
-        .with_navigation_handler(|address| address == DOCUMENT)
+        .with_navigation_handler(move |address| address == document)
         .with_new_window_req_handler(|_, _| NewWindowResponse::Deny)
         .with_download_started_handler(|_, _| false)
         .with_hotkeys_zoom(false)
         .with_ipc_handler(move |request| {
-            if request.uri() == DOCUMENT
+            if request.uri() == document
                 && request.body().len() <= 65536
                 && let Ok(command) = serde_json::from_str(request.body())
             {
                 post(&events, Event::Command(command));
             }
         })
-        .with_url("rux://localhost/")
         .build_as_child(window)?;
-    engine::shortcuts(&shell, proxy)?;
+    engine::shortcuts(&view, proxy)?;
+    Ok(view)
+}
+
+pub fn create(window: &Window, context: &mut WebContext, proxy: &Proxy) -> Result<WebView> {
+    let shell = view(window, context, proxy, DOCUMENT)?;
+    engine::draggable(&shell)?;
     let failed = proxy.clone();
     engine::on_failure(&shell, move |engine| {
         post(&failed, Event::ShellLost(engine))
     })?;
+    shell.load_url(DOCUMENT)?;
     Ok(shell)
+}
+
+pub fn popup(window: &Window, context: &mut WebContext, proxy: &Proxy) -> Result<WebView> {
+    let popup = view(window, context, proxy, POPUP)?;
+    popup.set_visible(false)?;
+    let failed = proxy.clone();
+    engine::on_failure(&popup, move |engine| {
+        // The panel shares this engine and restores both views after its failure.
+        if !engine {
+            post(&failed, Event::PopupLost);
+        }
+    })?;
+    popup.load_url(POPUP)?;
+    Ok(popup)
 }
 
 #[cfg(test)]
@@ -85,18 +115,21 @@ mod tests {
         for path in [
             "/",
             "/shell.js",
+            "/tabs.js",
+            "/dashboard.js",
             "/commands.js",
             "/themes.js",
             "/widgets.js",
-            "/dashboard.js",
-            "/tabs.js",
-            "/shell.css",
-            "/dashboard.css",
-            "/commands.css",
-            "/themes.css",
-            "/tabs.css",
+            "/spaces.js",
             "/options.js",
-            "/options.css",
+            "/split.js",
+            "/icons.js",
+            "/suggest.js",
+            "/popup.js",
+            "/scenes.js",
+            "/extensions.js",
+            "/popup.html",
+            "/style.css",
         ] {
             assert!(!asset(path).unwrap().1.is_empty());
         }

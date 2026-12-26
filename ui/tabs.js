@@ -1,3 +1,4 @@
+import { icon, iconVersion, setIcon, siteIcon } from './icons.js';
 const colors = ['green','blue','amber','rose','violet'];
 const labels = {
  ru: {
@@ -116,18 +117,33 @@ function drawPanel({tabs, l, byId, label, send, language}, words, dispatch) {
  });
 }
 
+function tabPicture(tab) {
+ if (tab.loading && !tab.error && !tab.sleeping) {
+   const wheel = document.createElement('span');
+   wheel.className = 'spin';
+   return wheel;
+ }
+ if (tab.url) return siteIcon(tab.url);
+ const home = document.createElement('span');
+ home.append(icon('home'));
+ return home;
+}
+
 export function renderTabs(context) {
  const {tabs, groupsOpen, language, l, byId, send, label} = context;
  const words = labels[language];
  const dispatch = action => send('group',{action});
  const open = byId('groups');
+ setIcon(open,'groups');
+ setIcon(byId('groupClose'),'close');
+ setIcon(byId('groupReset'),'close');
  label(open,words.heading+' (Ctrl+Shift+G)');
  open.setAttribute('aria-expanded',String(groupsOpen));
  open.onclick = () => send(groupsOpen?'dismiss':'groups');
  byId('groupPanel').hidden = !groupsOpen;
  if (groupsOpen) drawPanel(context, words, dispatch);
  else { lastPanel = ''; editing = null; dirty = false; }
- const key = JSON.stringify([language,tabs.groups,tabs.active,tabs.items.map(t=>[t.id,t.title,t.url,t.pinned,t.group,t.audio,t.muted,t.sleeping])]);
+ const key = JSON.stringify([language,tabs.groups,tabs.active,tabs.items.map(t=>[t.id,t.title,t.url,t.pinned,t.group,t.audio,t.muted,t.sleeping,t.loading,t.error]),iconVersion()]);
  if (key === lastStrip) return;
  lastStrip = key;
  const strip = byId('tabs');
@@ -150,18 +166,25 @@ export function renderTabs(context) {
    box.className = t.id === tabs.active ? 'tab active' : 'tab';
    box.classList.toggle('pinned',t.pinned);
    if (group) box.dataset.color = group.color;
-   const select = button(t.title || t.url || l.new, () => send('select',{id:t.id}));
+   const title = t.title || t.url || l.new, name = document.createElement('span');
+   name.className = 'name';
+   name.textContent = title;
+   const select = button('', () => send('select',{id:t.id}));
+   select.append(tabPicture(t),name);
    select.setAttribute('role','tab');
    select.setAttribute('aria-selected', String(t.id === tabs.active));
-   label(select,(t.pinned?l.pinned+' · ':group?group.name+' · ':'')+select.textContent);
-   const close = button('×', () => send('close',{id:t.id}));
+   label(select,(t.pinned?l.pinned+' · ':group?group.name+' · ':'')+title);
+   const close = button('', () => send('close',{id:t.id}));
+   close.className = 'shut';
+   close.append(icon('close'));
    label(close,l.close);
    box.classList.toggle('sleeping',t.sleeping);
    // The wheel button closes a tab, as in other browsers.
    box.onauxclick = e => { if (e.button === 1) { e.preventDefault(); send('close',{id:t.id}); } };
    box.append(select);
    if (t.audio || t.muted) {
-     const sound = button(t.muted?'🔇':'🔊', () => send('mute',{id:t.id}));
+     const sound = button('', () => send('mute',{id:t.id}));
+     sound.append(icon(t.muted?'muted':'sound'));
      sound.className = 'sound';
      label(sound,t.muted?words.unmute:words.mute);
      box.append(sound);
