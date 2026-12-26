@@ -1,4 +1,4 @@
-use super::Profile;
+use super::{Colors, Profile};
 use rusqlite::Result;
 use serde::{Deserialize, Serialize};
 
@@ -28,6 +28,40 @@ pub enum Backdrop {
     Winter,
     City,
     Dunes,
+    /// The user's own picture.
+    Own,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum TabShape {
+    Joined,
+    Pill,
+    Line,
+}
+
+/// Height of the search on the new tab.
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Place {
+    High,
+    Middle,
+    Low,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Tiles {
+    Small,
+    Medium,
+    Large,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Clock {
+    Corner,
+    Center,
 }
 
 /// Toolbar buttons that can be shown or hidden. Every one of them is also in the menu.
@@ -65,6 +99,23 @@ pub struct Options {
     pub backdrop: Backdrop,
     /// Color the window to match the wallpaper while the theme is the system one.
     pub tint: bool,
+    /// Another drawn wallpaper every day.
+    pub daily: bool,
+    /// Number of the saved picture, zero without one, and window colors taken from it.
+    pub photo: u64,
+    pub palette: Option<Colors>,
+    /// Veil over the wallpaper in percent and its blur in pixels.
+    pub dim: u8,
+    pub blur: u8,
+    pub tabs: TabShape,
+    /// Width of the tab column.
+    pub side_width: u16,
+    pub logo: bool,
+    pub place: Place,
+    pub search_width: u16,
+    pub tiles: Tiles,
+    pub clock: Clock,
+    pub seconds: bool,
     /// Extra buttons. Everything else is in the menu.
     pub shown: Vec<Part>,
     /// Heading of the start page.
@@ -95,6 +146,19 @@ impl Default for Options {
             font: Font::System,
             backdrop: Backdrop::Dusk,
             tint: true,
+            daily: false,
+            photo: 0,
+            palette: None,
+            dim: 0,
+            blur: 0,
+            tabs: TabShape::Joined,
+            side_width: 240,
+            logo: true,
+            place: Place::Middle,
+            search_width: 680,
+            tiles: Tiles::Medium,
+            clock: Clock::Corner,
+            seconds: false,
             shown: vec![Part::Bookmark, Part::Translate],
             title: "Rux".into(),
             links: vec![
@@ -117,6 +181,11 @@ impl Options {
     pub fn valid(&self) -> bool {
         (80..=150).contains(&self.size)
             && self.radius <= 20
+            && self.palette.as_ref().is_none_or(Colors::valid)
+            && self.dim <= 80
+            && self.blur <= 40
+            && (180..=400).contains(&self.side_width)
+            && (480..=1000).contains(&self.search_width)
             && self.shown.len() <= 8
             && self.title.chars().count() <= 24
             && self.links.len() <= 12
@@ -129,15 +198,19 @@ impl Options {
             && self.translate.bytes().all(|b| b.is_ascii_lowercase())
     }
 
-    /// Heights of the tab row and the toolbar match `--row` and `--tools` in options.css.
+    /// Heights of the tab row and the toolbar match `--row` and `--tools` in style.css.
     pub fn header(&self) -> f64 {
         let (strip, tools) = if self.compact { (36., 42.) } else { (42., 48.) };
         if self.left { tools } else { strip + tools }
     }
 
-    /// Width of the tab column, `--side` in options.css.
+    /// Width of the tab column, `--side` in the panel.
     pub fn side(&self) -> f64 {
-        if self.left { 240. } else { 0. }
+        if self.left {
+            f64::from(self.side_width)
+        } else {
+            0.
+        }
     }
 
     pub fn scale(&self) -> f64 {
@@ -195,6 +268,9 @@ mod tests {
             r#"{"links":[{"name":"x","url":"javascript:alert(1)"}]}"#,
             r#"{"translate":"r&"}"#,
             r#"{"font":"other"}"#,
+            r#"{"dim":90}"#,
+            r#"{"sideWidth":20}"#,
+            r##"{"palette":{"accent":"red","background":"#000000","panel":"#000000"}}"##,
             "{",
         ] {
             p.db.execute("UPDATE preferences SET options=?1", [bad])

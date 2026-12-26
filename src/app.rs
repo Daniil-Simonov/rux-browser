@@ -4,7 +4,7 @@ use crate::{
     events::{Command, Event, Proxy, WindowAction},
     extensions::{Action, Extension, Package, Source},
     navigation,
-    storage::{Collection, Language, Options, Preferences, Profile, Startup, Theme},
+    storage::{Backdrop, Collection, Language, Options, Preferences, Profile, Startup, Theme},
     tabs::{
         Id,
         spaces::{Snapshot, Workspaces},
@@ -15,7 +15,7 @@ use std::{
     cell::Cell,
     collections::HashMap,
     rc::Rc,
-    time::{Duration, Instant},
+    time::{Duration, Instant, SystemTime, UNIX_EPOCH},
 };
 use tao::{
     dpi::{LogicalSize, PhysicalPosition, PhysicalSize},
@@ -60,8 +60,8 @@ pub fn run() -> Result<()> {
         .build(&events)?;
     crate::frame::remove_caption(&window);
     let mut shell_context = WebContext::new(Some(profile.root.join("Interface")));
-    let shell = crate::shell::create(&window, &mut shell_context, &proxy)?;
-    let popup_view = crate::shell::popup(&window, &mut shell_context, &proxy)?;
+    let shell = crate::shell::create(&window, &mut shell_context, &proxy, &profile.root)?;
+    let popup_view = crate::shell::popup(&window, &mut shell_context, &proxy, &profile.root)?;
     let context = WebContext::new(Some(profile.root.join("Web")));
     let clock = proxy.clone();
     std::thread::spawn(move || {
@@ -74,6 +74,7 @@ pub fn run() -> Result<()> {
         extension_page: None,
         extension_busy: false,
         extension_error: None,
+        photo_error: false,
         reloaded: false,
         popup_view,
         popup: None,
@@ -196,6 +197,7 @@ struct App {
     extension_page: Option<(WebView, crate::extensions::Page, (f64, f64))>,
     extension_busy: bool,
     extension_error: Option<&'static str>,
+    photo_error: bool,
     /// Extensions lost by the engine were loaded again. Done once per session.
     reloaded: bool,
     popup_view: WebView,
@@ -458,8 +460,12 @@ impl App {
             }
             Event::PopupLost => {
                 self.popup = None;
-                self.popup_view =
-                    crate::shell::popup(&self.window, &mut self.shell_context, &self.proxy)?;
+                self.popup_view = crate::shell::popup(
+                    &self.window,
+                    &mut self.shell_context,
+                    &self.proxy,
+                    &self.profile.root,
+                )?;
                 self.popup_view.zoom(self.options.scale())?;
             }
             Event::Loading(id, loading) => match self.spaces.get_mut(id) {
@@ -823,6 +829,41 @@ impl App {
                 }
                 self.options = options;
                 return self.layout();
+            }
+            Command::Photo { remove } => {
+                self.photo_error = false;
+                let mut next = self.options.clone();
+                next.palette = None;
+                if remove {
+                    next.photo = 0;
+                    if next.backdrop == Backdrop::Own {
+                        next.backdrop = Backdrop::Dusk;
+                    }
+                } else {
+                    let window = HWND(self.window.hwnd() as _);
+                    let kind = (
+                        w!("JPG, PNG, WEBP, AVIF, GIF, BMP"),
+                        w!("*.jpg;*.jpeg;*.jfif;*.png;*.webp;*.avif;*.gif;*.bmp"),
+                    );
+                    let Some(path) = crate::extensions::choose(window, Some(kind)) else {
+                        return Ok(());
+                    };
+                    if !crate::wallpaper::save(&self.profile.root, &path) {
+                        self.photo_error = true;
+                        return Ok(());
+                    }
+                    next.backdrop = Backdrop::Own;
+                    next.daily = false;
+                    // A new number makes the panel load the new picture.
+                    next.photo = SystemTime::now()
+                        .duration_since(UNIX_EPOCH)
+                        .map_or(1, |time| time.as_millis() as u64);
+                }
+                self.profile.save_options(&next)?;
+                self.options = next;
+                if remove {
+                    crate::wallpaper::remove(&self.profile.root)?;
+                }
             }
             Command::ClearPasswords => {
                 if !matches!(self.panel, Some(Panel::Settings)) {
@@ -1240,11 +1281,20 @@ impl App {
             std::process::exit(1);
         }
         if engine {
-            self.shell = crate::shell::create(&self.window, &mut self.shell_context, &self.proxy)?;
+            self.shell = crate::shell::create(
+                &self.window,
+                &mut self.shell_context,
+                &self.proxy,
+                &self.profile.root,
+            )?;
             self.shell.zoom(self.options.scale())?;
             self.popup = None;
-            self.popup_view =
-                crate::shell::popup(&self.window, &mut self.shell_context, &self.proxy)?;
+            self.popup_view = crate::shell::popup(
+                &self.window,
+                &mut self.shell_context,
+                &self.proxy,
+                &self.profile.root,
+            )?;
             self.popup_view.zoom(self.options.scale())?;
         } else {
             self.shell.reload()?;
@@ -1558,6 +1608,7 @@ impl App {
             "tabs":self.spaces.tabs(),
             "prefs":self.prefs,
             "options":self.options,
+            "photoError":self.photo_error,
             "update":self.update,
             "version":env!("CARGO_PKG_VERSION"),
             "maximized":self.maximized,

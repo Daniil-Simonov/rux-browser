@@ -1,4 +1,4 @@
-import { scenes } from './scenes.js';
+import { backdropOf, scenes } from './scenes.js';
 const names=['accent','background','panel'];
 const labels={
  ru:{customLabel:'Свои цвета',accentLabel:'Акцент',backgroundLabel:'Фон',panelLabel:'Панели',preview:'Предпросмотр',apply:'Применить',cancelTheme:'Отменить',resetTheme:'Системные цвета',importTheme:'Импорт из JSON',exportTheme:'Экспорт в JSON',invalid:'Нужны три цвета #RRGGBB в JSON.',hint:'Предпросмотр. Нажмите «Применить» для сохранения.',copy:'JSON выделен. Скопируйте его с помощью Ctrl+C.'},
@@ -25,10 +25,48 @@ export function contrast(a,b) {
   return (high+0.05)/(low+0.05);
 }
 
+const hex=(h,s,l)=>{
+  const part=n=>{const k=(n+h*12)%12;return Math.round(255*(l-s*Math.min(l,1-l)*Math.max(-1,Math.min(k-3,9-k,1)))).toString(16).padStart(2,'0');};
+  return '#'+part(0)+part(8)+part(4);
+};
+function hsl(color) {
+  const [r,g,b]=color.slice(1).match(/../g).map(v=>parseInt(v,16)/255);
+  const high=Math.max(r,g,b), low=Math.min(r,g,b), d=high-low, l=(high+low)/2;
+  if(!d) return [0,0,l];
+  const h=high===r ? (g-b)/d+6 : high===g ? (b-r)/d+2 : (r-g)/d+4;
+  return [h/6%1,d/(1-Math.abs(2*l-1)),l];
+}
+/** A whole set from one color. The accent moves in brightness until it can be seen. */
+export function scheme(color,dark) {
+  let [h,s,l]=hsl(color);
+  const background=hex(h,Math.min(s,dark?0.4:0.6),dark?0.09:0.97), panel=hex(h,Math.min(s,dark?0.36:0.5),dark?0.15:0.92);
+  for(let i=0;i<50 && contrast(hex(h,s,l),panel)<(dark?4.5:3);i++) l=Math.min(1,Math.max(0,l+(dark?0.02:-0.02)));
+  return {accent:hex(h,s,l),background,panel};
+}
+/** Colors for a picture given as RGBA pixels: its strongest hue, dark or light like the picture. */
+export function paletteOf(pixels) {
+  const hues=Array.from({length:18},()=>[0,0,0,0]), code=(...v)=>'#'+v.map(x=>Math.round(x).toString(16).padStart(2,'0')).join('');
+  let light=0, count=0;
+  for(let i=0;i<pixels.length;i+=4) {
+    if(pixels[i+3]<128) continue;
+    const [r,g,b]=pixels.subarray(i,i+3), color=code(r,g,b), [h,s,l]=hsl(color);
+    light+=shine(color);count++;
+    const weight=s*(1-Math.abs(2*l-1)), hue=hues[Math.floor(h*18)%18];
+    hue[0]+=weight;hue[1]+=r*weight;hue[2]+=g*weight;hue[3]+=b*weight;
+  }
+  const [weight,...sum]=hues.reduce((a,b)=>b[0]>a[0]?b:a);
+  // Almost no color: a calm gray set.
+  const color=weight>count*0.01 ? code(...sum.map(v=>v/weight)) : '#9aa3ad';
+  return scheme(color,!(count && light/count>0.45));
+}
+export const isDark=color=>shine(color)<=0.179;
+
 /** The colors in use: chosen by hand, or taken from the wallpaper. */
 export function colorsOf(prefs,options) {
   if(prefs.colors) return prefs.colors;
-  const scene=options.tint && prefs.theme==='system' && scenes[options.backdrop];
+  if(!options.tint || prefs.theme!=='system') return null;
+  const name=backdropOf(options), scene=scenes[name];
+  if(name==='own') return options.palette||null;
   return scene ? Object.fromEntries(names.map((name,i)=>[name,scene.colors[i]])) : null;
 }
 

@@ -17,7 +17,7 @@ use windows::{
             IFileOpenDialog, SIGDN_FILESYSPATH,
         },
     },
-    core::w,
+    core::{PCWSTR, w},
 };
 
 type Result<T> = std::result::Result<T, &'static str>;
@@ -491,19 +491,27 @@ pub fn tidy(store: &Path, used: &[Extension]) {
 
 /// The question of Windows about a folder or a file. `None` when it was closed.
 pub fn pick(window: HWND, what: Pick) -> Option<PathBuf> {
+    choose(
+        window,
+        (what != Pick::Folder).then_some((w!("CRX, ZIP"), w!("*.crx;*.zip"))),
+    )
+}
+
+/// The system window for choosing a file of the given type, or a folder without a type.
+pub fn choose(window: HWND, kind: Option<(PCWSTR, PCWSTR)>) -> Option<PathBuf> {
     unsafe {
         let dialog: IFileOpenDialog =
             CoCreateInstance(&FileOpenDialog, None, CLSCTX_INPROC_SERVER).ok()?;
         let mut options = dialog.GetOptions().ok()? | FOS_FORCEFILESYSTEM;
-        if what == Pick::Folder {
-            options |= FOS_PICKFOLDERS;
-        } else {
+        if let Some((name, spec)) = kind {
             dialog
                 .SetFileTypes(&[COMDLG_FILTERSPEC {
-                    pszName: w!("CRX, ZIP"),
-                    pszSpec: w!("*.crx;*.zip"),
+                    pszName: name,
+                    pszSpec: spec,
                 }])
                 .ok()?;
+        } else {
+            options |= FOS_PICKFOLDERS;
         }
         dialog.SetOptions(options).ok()?;
         dialog.Show(Some(window)).ok()?;

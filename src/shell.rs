@@ -2,14 +2,14 @@ use crate::{
     engine::{self, Result},
     events::{Event, Proxy, post},
 };
-use std::borrow::Cow;
+use std::{borrow::Cow, path::Path};
 use tao::window::Window;
 use wry::{NewWindowResponse, WebContext, WebView, WebViewBuilderExtWindows, http::Response};
 
 const DOCUMENT: &str = "https://rux.localhost/";
 /// The menu and suggestions, a small view above the page.
 const POPUP: &str = "https://rux.localhost/popup.html";
-const CSP: &str = "default-src 'none'; script-src 'self'; style-src 'self'; img-src data:; base-uri 'none'; form-action 'none'; frame-ancestors 'none'";
+const CSP: &str = "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; base-uri 'none'; form-action 'none'; frame-ancestors 'none'";
 
 fn asset(path: &str) -> Option<(&'static str, &'static [u8])> {
     const JS: &str = "text/javascript; charset=utf-8";
@@ -46,23 +46,31 @@ fn view(
     window: &Window,
     context: &mut WebContext,
     proxy: &Proxy,
+    root: &Path,
     document: &'static str,
 ) -> Result<WebView> {
     let events = proxy.clone();
+    let root = root.to_owned();
     let view = engine::base(context)
         .with_https_scheme(true)
-        .with_custom_protocol("rux".into(), |_, request| {
-            let resource = (request.uri().host() == Some("localhost"))
-                .then(|| asset(request.uri().path()))
-                .flatten();
-            let (kind, bytes) = resource.unwrap_or(("text/plain", b""));
+        .with_custom_protocol("rux".into(), move |_, request| {
+            let path = request.uri().path();
+            let resource = if request.uri().host() != Some("localhost") {
+                None
+            } else if path == "/wallpaper" {
+                crate::wallpaper::read(&root).map(|(kind, data)| (kind, Cow::Owned(data)))
+            } else {
+                asset(path).map(|(kind, data)| (kind, Cow::Borrowed(data)))
+            };
+            let found = resource.is_some();
+            let (kind, bytes) = resource.unwrap_or(("text/plain", Cow::Borrowed(b"")));
             Response::builder()
-                .status(if resource.is_some() { 200 } else { 404 })
+                .status(if found { 200 } else { 404 })
                 .header("Content-Type", kind)
                 .header("Content-Security-Policy", CSP)
                 .header("X-Content-Type-Options", "nosniff")
                 .header("Cache-Control", "no-store")
-                .body(Cow::Borrowed(bytes))
+                .body(bytes)
                 .expect("static response headers")
         })
         .with_navigation_handler(move |address| address == document)
@@ -82,8 +90,13 @@ fn view(
     Ok(view)
 }
 
-pub fn create(window: &Window, context: &mut WebContext, proxy: &Proxy) -> Result<WebView> {
-    let shell = view(window, context, proxy, DOCUMENT)?;
+pub fn create(
+    window: &Window,
+    context: &mut WebContext,
+    proxy: &Proxy,
+    root: &Path,
+) -> Result<WebView> {
+    let shell = view(window, context, proxy, root, DOCUMENT)?;
     engine::draggable(&shell)?;
     let failed = proxy.clone();
     engine::on_failure(&shell, move |engine| {
@@ -93,8 +106,13 @@ pub fn create(window: &Window, context: &mut WebContext, proxy: &Proxy) -> Resul
     Ok(shell)
 }
 
-pub fn popup(window: &Window, context: &mut WebContext, proxy: &Proxy) -> Result<WebView> {
-    let popup = view(window, context, proxy, POPUP)?;
+pub fn popup(
+    window: &Window,
+    context: &mut WebContext,
+    proxy: &Proxy,
+    root: &Path,
+) -> Result<WebView> {
+    let popup = view(window, context, proxy, root, POPUP)?;
     popup.set_visible(false)?;
     let failed = proxy.clone();
     engine::on_failure(&popup, move |engine| {

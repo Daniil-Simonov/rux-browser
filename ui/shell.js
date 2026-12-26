@@ -267,12 +267,12 @@ Object.assign(strings.ru,{translate:'Перевести страницу',extens
 Object.assign(strings.en,{translate:'Translate page',extensions:'Extensions',menu:'Rux menu',minimize:'Minimize',maximize:'Maximize',restoreWindow:'Restore',quit:'Close',stop:'Stop loading',bookmarked:'This page is bookmarked',secure:'The connection is secure',insecure:'The connection is not secure: do not enter passwords here'});
 function label(el, text) { el.title = text; el.setAttribute('aria-label', text); }
 window.render = state => {
- const {draft,tabs,prefs,home,library,settings,startup,downloads,groupsOpen,commandsOpen,spaces,spacesOpen,splitOpen,options,update,version,extensions,maximized,transfers,arrivals,menu} = state;
+ const {draft,tabs,prefs,home,library,settings,startup,downloads,groupsOpen,commandsOpen,spaces,spacesOpen,splitOpen,options,update,version,extensions,photoError,maximized,transfers,arrivals,menu} = state;
  last = state;
  const t = tabs.items.find(t => t.id === tabs.active), l = strings[prefs.language];
  document.documentElement.lang = prefs.language; document.documentElement.dataset.theme = prefs.theme;
  byId('home').hidden = !home || splitOpen || spacesOpen || commandsOpen || groupsOpen || !!library || settings || !!downloads || !!extensions;
- renderOptions({options,prefs,update,version,settings,language:prefs.language,byId,send,label});
+ renderOptions({options,photoError,prefs,update,version,settings,language:prefs.language,byId,send,label});
  byId('translate').disabled = !t.url; label(byId('translate'),l.translate);
  renderSplit({open:splitOpen,tabs,l,language:prefs.language,send,byId,label});
  renderSpaces({spaces,tabs,open:spacesOpen,l,language:prefs.language,send,byId,label});

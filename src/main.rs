@@ -11,6 +11,7 @@ mod shell;
 mod storage;
 mod tabs;
 mod update;
+mod wallpaper;
 
 fn alert(text: &str) {
     unsafe {

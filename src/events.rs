@@ -130,6 +130,10 @@ pub enum Command {
         options: crate::storage::Options,
     },
     ClearPasswords,
+    /// Chooses the user's own wallpaper, or deletes it.
+    Photo {
+        remove: bool,
+    },
     /// Opens a translated copy of the page in a new tab.
     Translate,
     /// Looks for a new version, or downloads the one that was found.

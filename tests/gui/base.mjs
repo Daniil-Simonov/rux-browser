@@ -353,7 +353,8 @@ test('base browser', { concurrency: 3 }, async t => {
       await until(() => page.eval('!!document.pictureInPictureElement'), 'video window');
       await rux.send('pip');
       await until(() => page.eval('!document.pictureInPictureElement'), 'video is back');
-      await page.eval('document.querySelector("h1").requestFullscreen()', true);
+      // The engine refuses for a few milliseconds while the video window is closing.
+      await until(() => page.eval('document.querySelector("h1").requestFullscreen().then(()=>true,()=>false)', true), 'whole screen allowed');
       await until(async () => await page.eval('innerHeight===screen.height'), 'whole screen again');
       page.call('Page.crash').catch(() => {});
       await rux.wait(t => t.error === 'crashed', 'crash on the whole screen');
@@ -491,6 +492,63 @@ test('base browser', { concurrency: 3 }, async t => {
         await rux.send('reload');
         await until(async () => (await rux.targets('Web')).some(t => t.url === web.url + '/one'), 'the page is opened');
       }
+    }),
+    scenario('own photo, own color and the new tab layout', async rux => {
+      const js = code => rux.shell.eval(code), options = async () => (await rux.state()).options;
+      const color = name => js(`document.documentElement.style.getPropertyValue('--${name}')`);
+      await rux.shell.click('#customize');
+      // A 16x16 red picture without compression.
+      const picture = Buffer.alloc(54 + 768);
+      picture.write('BM'); picture.writeUInt32LE(picture.length, 2); picture.writeUInt32LE(54, 10); picture.writeUInt32LE(40, 14);
+      picture.writeInt32LE(16, 18); picture.writeInt32LE(16, 22); picture.writeUInt16LE(1, 26); picture.writeUInt16LE(24, 28);
+      for (let i = 54; i < picture.length; i += 3) picture.set([20, 30, 160], i);
+      const good = join(rux.dir, 'моё фото.bmp'), bad = join(rux.dir, 'bad.png');
+      writeFileSync(good, picture); writeFileSync(bad, 'not a picture');
+      await rux.shell.click('#photoPick');
+      await rux.choose(bad);
+      await until(() => js('photoStatus.textContent!==""'), 'refused');
+      assert.equal((await options()).photo, 0);
+      await rux.shell.click('#photoPick');
+      await rux.choose(good);
+      await until(async () => (await options()).palette, 'colors from the photo');
+      assert.equal((await options()).backdrop, 'own');
+      assert.equal(await js('photoStatus.textContent'), '');
+      assert.equal(await js('document.querySelector("#scene img").naturalWidth'), 16);
+      const accent = await color('accent');
+      assert.equal(accent, (await options()).palette.accent);
+
+      const set = async (key, value) => {
+        await js(`(()=>{const n=document.querySelector('#lookPanel [data-option=${key}]');if(n.type==='checkbox')n.checked=${JSON.stringify(value)};else n.value=${JSON.stringify(value)};n.dispatchEvent(new Event('change'))})()`);
+        await until(async () => (await options())[key] === value, key);
+      };
+      const width = () => js('document.querySelector(".start").offsetWidth');
+      await set('dim', 40); await set('blur', 10); await set('searchWidth', 520); await set('tiles', 'large');
+      await set('clock', 'center'); await set('seconds', true); await set('logo', false); await set('place', 'low'); await set('tabs', 'pill');
+      assert.equal(await width(), 520);
+      assert.equal(await js('document.querySelector(".tile").offsetWidth'), 70);
+      assert.equal(await js('document.querySelector(".brand").offsetWidth'), 0);
+      assert.match(await js('clockTime.textContent'), /:\d\d:\d\d/);
+      await set('left', true); await set('sideWidth', 300);
+      assert.equal(await js('document.querySelector(".strip").offsetWidth'), 300);
+      await set('left', false);
+
+      const names = async () => (await options()).links.map(link => link.name), before = await names();
+      await js(`(()=>{const [a,b]=document.querySelectorAll('.link'),d=new DataTransfer(),go=(n,t)=>n.dispatchEvent(new DragEvent(t,{dataTransfer:d,bubbles:true,cancelable:true}));go(a,'dragstart');go(b,'dragover');go(b,'drop')})()`);
+      await until(async () => (await names())[0] === before[1], 'tile moved');
+
+      await rux.restart();
+      await until(() => js('document.querySelector("#scene img")?.naturalWidth===16'), 'photo after a restart');
+      assert.equal(await color('accent'), accent);
+      await rux.shell.click('#customize');
+      await js(`tintColor.value='#00aa88';tintColor.dispatchEvent(new Event('change'))`);
+      await until(async () => (await rux.state()).prefs.colors, 'own color');
+      await rux.shell.click('#tintLight');
+      await until(() => js('document.documentElement.style.colorScheme==="light"'), 'light set');
+      await set('daily', true);
+      await until(() => js('!!document.querySelector("#scene svg")'), 'wallpaper of the day');
+      await rux.shell.click('#photoDrop');
+      await until(async () => (await options()).photo === 0, 'photo deleted');
+      assert.ok(!readdirSync(rux.data).some(name => name.startsWith('wallpaper')));
     }),
     scenario('look, links, passwords and translation follow the settings', async (rux, web) => {
       const js = code => rux.shell.eval(code);

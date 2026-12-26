@@ -148,6 +148,23 @@ export class Rux {
     return new Promise((ok, fail) => execFile('powershell', ['-NoProfile', '-Command', script],
       error => error ? fail(new Error('no question from Rux')) : ok()));
   }
+  // Types a path into the system window for choosing a file.
+  choose(path) {
+    const script = `Add-Type -Namespace Q -Name F -MemberDefinition '
+      [DllImport("user32.dll", CharSet=CharSet.Unicode)] public static extern IntPtr FindWindowEx(IntPtr p, IntPtr a, string c, string t);
+      [DllImport("user32.dll")] public static extern int GetWindowThreadProcessId(IntPtr h, out int p);
+      [DllImport("user32.dll")] public static extern IntPtr GetDlgItem(IntPtr h, int id);
+      [DllImport("user32.dll", CharSet=CharSet.Unicode)] public static extern IntPtr SendMessage(IntPtr h, int m, IntPtr w, string l);
+      [DllImport("user32.dll")] public static extern bool PostMessage(IntPtr h, int m, IntPtr w, IntPtr l);'
+      for($i=0;$i -lt 80;$i++){ $h=[IntPtr]::Zero
+        while(($h=[Q.F]::FindWindowEx([IntPtr]::Zero,$h,'#32770',[NullString]::Value)) -ne [IntPtr]::Zero){ $p=0; [void][Q.F]::GetWindowThreadProcessId($h,[ref]$p)
+          $e=[Q.F]::GetDlgItem($h,1148)
+          if($p -eq ${this.child.pid} -and $e -ne [IntPtr]::Zero){ Start-Sleep -Milliseconds 500; [void][Q.F]::SendMessage($e,12,[IntPtr]::Zero,$env:RUX_PATH); [void][Q.F]::PostMessage($h,0x111,[IntPtr]1,[IntPtr]::Zero); exit 0 } }
+        Start-Sleep -Milliseconds 100 }
+      exit 1`;
+    return new Promise((ok, fail) => execFile('powershell', ['-NoProfile', '-Command', script], { env: { ...process.env, RUX_PATH: path } },
+      (error, _, text) => error ? fail(new Error('no file window from Rux ' + text)) : ok()));
+  }
   async close() {
     this.shell?.close();
     if (this.exit !== undefined) return;

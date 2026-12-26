@@ -23,7 +23,7 @@ let active=false, language, timer, pendingNote=false;
 export function renderWidgets({visible,language:lang,l,byId,send}) {
   if(!visible) {
     active=false;
-    clearInterval(timer);
+    clearTimeout(timer);
     return;
   }
   if(active && lang===language) return;
@@ -40,11 +40,15 @@ export function renderWidgets({visible,language:lang,l,byId,send}) {
     byId('noteStatus').textContent=words.unsaved;
   };
 
+  const seconds=()=>document.documentElement.hasAttribute('data-seconds');
   function updateClock() {
     const date=new Date();
-    byId('clockTime').textContent=date.toLocaleTimeString(lang,{hour:'2-digit',minute:'2-digit'});
+    byId('clockTime').textContent=date.toLocaleTimeString(lang,{hour:'2-digit',minute:'2-digit',second:seconds()?'2-digit':undefined});
     byId('clockDate').textContent=date.toLocaleDateString(lang,{weekday:'long',month:'long',day:'numeric'});
+    clearTimeout(timer);
+    timer=setTimeout(updateClock,seconds() ? 1000-date.getMilliseconds() : 10000);
   }
+  window.updateClock=()=>{ if(active && !section('clock').hidden) updateClock(); };
   window.updateDashboard=data=>{
     if(!active) return;
     const {config}=data, current=config.widgets;
@@ -54,11 +58,8 @@ export function renderWidgets({visible,language:lang,l,byId,send}) {
       byId('noteStatus').textContent=words.saved;
     }
     byId('saveNote').onclick=()=>save({...config,note:input.value});
-    clearInterval(timer);
-    if(current.includes('clock')) {
-      updateClock();
-      timer=setInterval(updateClock,10000);
-    }
+    clearTimeout(timer);
+    if(current.includes('clock')) updateClock();
 
     for(const name of names) section(name).hidden=!current.includes(name);
     for(const name of current) {

@@ -62,7 +62,7 @@ window.render = state => {
  html.lang = prefs.language;
  html.dataset.theme = prefs.theme;
  html.dataset.font = options.font;
- html.style.setProperty('--r',options.radius + 'px');
+ html.style.setProperty('--radius',options.radius + 'px');
  paint(colorsOf(prefs,options));
  byId('menuList').hidden = !menu;
  byId('suggestList').hidden = menu;

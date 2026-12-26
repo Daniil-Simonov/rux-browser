@@ -175,6 +175,12 @@ export const scenes = {
  city:{draw:city,colors:['#ff74cf','#130a29','#1f1240']}, dunes:{draw:dunes,colors:['#e08a45','#fff8ec','#fdebcf'],light:true}
 };
 
+/** The wallpaper in use: with a daily change it depends on the date. */
+export function backdropOf(options, date = new Date()) {
+ if (options.daily) { const names = Object.keys(scenes); return names[Math.floor((date - date.getTimezoneOffset() * 60000) / 864e5) % names.length]; }
+ return options.backdrop === 'own' && !options.photo ? 'plain' : options.backdrop;
+}
+
 const SVG = 'http://www.w3.org/2000/svg';
 let count = 0;
 export function drawScene(name) {
