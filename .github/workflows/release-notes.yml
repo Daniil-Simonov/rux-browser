@@ -1,0 +1,23 @@
+# Puts .github/release-notes.md on the page of the latest release when the text changes.
+# New releases get the same text from release.yml.
+name: release notes
+on:
+  push:
+    branches: [main]
+    paths: [".github/release-notes.md", ".github/workflows/release-notes.yml"]
+permissions:
+  contents: write
+jobs:
+  notes:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - name: Update the latest release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          tag=$(gh release view --json tagName --jq .tagName)
+          gh release view "$tag" --json body --jq .body > old.md
+          { cat .github/release-notes.md; echo; grep -F '**Full Changelog**' old.md || true; } > new.md
+          gh release edit "$tag" --notes-file new.md

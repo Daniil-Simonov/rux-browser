@@ -47,7 +47,7 @@
 | Настройки вида, поведения, быстрые ссылки | `src/storage/options.rs` (`Options`), `ui/options.js`, `ui/style.css` (высоты `--row` и `--tools` совпадают с `Options::header`) |
 | Масштаб, звук, полный экран, видео поверх окон, сон вкладок, меню страницы, пароли | `src/engine.rs`, `src/app.rs` (`rest`, `immersive`) |
 | Перевод | `src/navigation.rs` (`translate_page`, `translate_text`), `Event::Translate` |
-| Обновление и выпуск | `src/update.rs`, `.github/workflows/release.yml` (метка `vX.Y.Z`), тест `tests/gui/update.mjs` |
+| Обновление и выпуск | `src/update.rs`, `.github/workflows/release.yml` (метка `vX.Y.Z`), текст страницы выпуска `.github/release-notes.md` и `release-notes.yml`, тест `tests/gui/update.mjs` |
 | Темы | `ui/themes.js` (`colorsOf`, `paint`), начало `ui/style.css` |
 | Стартовая страница и виджеты | `ui/dashboard.js`, `ui/widgets.js`, `src/storage/dashboard.rs` |
 | Весь вид | `ui/style.css` |
