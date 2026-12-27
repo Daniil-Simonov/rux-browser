@@ -12,6 +12,7 @@ const words = {
   title:'Надпись на новой вкладке',links:'Быстрые ссылки',linksHint:'Одна ссылка в строке: название | адрес. До 12 ссылок.',saveLinks:'Сохранить ссылки',badLinks:'Не сохранено. Проверьте строку',savedLinks:'Сохранено',
   buttons:'Дополнительные кнопки на панели',parts:{spaces:'Рабочие пространства',split:'Rux Split',groups:'Группы вкладок',pin:'Закрепление',bookmark:'Закладка',translate:'Перевод',theme:'Тема',language:'Язык'},
   reset:'Вернуть обычный вид',pages:'Страницы',pageZoom:'Масштаб новых страниц',sleep:'Усыплять фоновые вкладки',never:'Никогда',minutes:'мин',
+  rightsTitle:'Разрешения сайтов',
   passwordsTitle:'Пароли',passwords:'Предлагать сохранить пароль и подставлять его',passwordsHint:'Пароли хранятся в профиле Rux на этом компьютере, зашифрованы для вашей учётной записи Windows. Посмотреть их списком в Rux нельзя.',
   clear:'Удалить все пароли',clearConfirm:'Удалить без возврата? Нажмите ещё раз',cleared:'Сохранённые пароли удалены',notCleared:'Не удалось удалить пароли',
   translateTitle:'Перевод',translate:'Переводить на язык',translateHint:'Переводит Google: ему передаётся адрес страницы или выделенный текст. Не переводите личное.',
@@ -26,6 +27,7 @@ const words = {
   title:'New tab heading',links:'Quick links',linksHint:'One link per line: name | address. Up to 12 links.',saveLinks:'Save links',badLinks:'Not saved. Check the line',savedLinks:'Saved',
   buttons:'Extra toolbar buttons',parts:{spaces:'Workspaces',split:'Rux Split',groups:'Tab groups',pin:'Pin',bookmark:'Bookmark',translate:'Translate',theme:'Theme',language:'Language'},
   reset:'Restore the default look',pages:'Pages',pageZoom:'Zoom of new pages',sleep:'Put background tabs to sleep',never:'Never',minutes:'min',
+  rightsTitle:'Site permissions',
   passwordsTitle:'Passwords',passwords:'Offer to save passwords and fill them in',passwordsHint:'Passwords stay in the Rux profile on this computer, encrypted for your Windows account. Rux has no list to view them.',
   clear:'Delete all passwords',clearConfirm:'Delete for good? Press again',cleared:'Saved passwords deleted',notCleared:'Could not delete passwords',
   translateTitle:'Translation',translate:'Translate into',translateHint:'Translated by Google: it receives the page address or the selected text. Do not translate private data.',
@@ -172,6 +174,9 @@ function build(root, w, language, send) {
  heading(w.pages);
  choice('pageZoom',w.pageZoom,[50,67,75,80,90,100,110,125,150,175,200].map(z => [z,z + '%']),true);
  choice('sleep',w.sleep,[0,5,10,30,60,120].map(m => [m,m ? m + ' ' + w.minutes : w.never]),true);
+
+ heading(w.rightsTitle);
+ add(card,'div',{id:'rights'});
 
  heading(w.passwordsTitle);
  check('passwords',w.passwords);

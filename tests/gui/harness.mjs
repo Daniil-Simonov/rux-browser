@@ -38,7 +38,7 @@ export class Session {
   call(method, params = {}) {
     return new Promise((resolve, reject) => {
       const id = ++this.id;
-      const timer = setTimeout(() => { this.pending.delete(id); reject(new Error(method + ' timed out')); }, 5000);
+      const timer = setTimeout(() => { this.pending.delete(id); reject(new Error(method + ' timed out: ' + (params.expression ?? '').slice(0, 200))); }, 5000);
       const end = action => value => { clearTimeout(timer); action(value); };
       this.pending.set(id, { resolve: end(resolve), reject: end(reject) });
       this.socket.send(JSON.stringify({ id, method, params }));
@@ -80,7 +80,7 @@ export class Rux {
   async start() {
     for (const kind of ['Interface', 'Web']) rmSync(join(this.data, kind, 'EBWebView', 'DevToolsActivePort'), { force: true });
     this.exit = undefined;
-    this.child = spawn(this.exe, [], { env: { ...process.env, WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS: '--remote-debugging-port=0' }, stdio: 'ignore' });
+    this.child = spawn(this.exe, [], { env: { ...process.env, WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS: '--remote-debugging-port=0 --use-fake-device-for-media-stream' }, stdio: 'ignore' });
     this.child.on('exit', code => { this.exit = code; });
     return this.attach();
   }

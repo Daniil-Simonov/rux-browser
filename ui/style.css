@@ -139,6 +139,12 @@ header { position:relative; color:var(--on-panel); background:var(--surface) }
 #newQuery { font-size:16px; height:42px }
 #newError { color:var(--warn); font-size:13px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; max-width:50% }
 .lead { opacity:.7; flex:none }
+#question { display:flex; align-items:center; height:52px; gap:8px; padding:0 10px 0 14px; border-bottom:1px solid var(--line) }
+#question p { flex:1; min-width:0; margin:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap }
+#question button { flex:none }
+#questionIcon { width:30px; height:30px; border-radius:50%; display:grid; place-items:center; flex:none; background:color-mix(in srgb,var(--focus) 22%,transparent) }
+#permitDeny { height:32px; padding:0 14px; border-radius:17px; font-size:13px; font-weight:600; background:color-mix(in srgb,currentColor 11%,transparent) }
+#permitDeny:enabled:hover { background:color-mix(in srgb,currentColor 18%,transparent) }
 
 /* Tabs in a column */
 [data-left] body { padding-left:var(--side) }
@@ -287,6 +293,8 @@ input[type=range] { max-width:220px; flex:1; accent-color:var(--focus) }
 :is(.card,.sheet,#extensionPanel) input:is([type=text],:not([type])),textarea { background:var(--field); border:1px solid var(--line); border-radius:8px; padding:8px 10px; color:var(--ink) }
 :is(input[type=text],textarea,.sheet input,.sheet select):focus { border-color:var(--focus) }
 .card label > output { margin-left:auto; color:var(--muted); font-variant-numeric:tabular-nums }
+.right { display:flex; align-items:center; gap:12px; min-height:54px; padding:6px 0; border-top:1px solid var(--line) }
+.right .words { flex:1; min-width:0; display:grid } .right small { color:var(--muted) }
 textarea { width:100%; min-height:90px; resize:vertical; margin:10px 0 0 }
 summary { padding-block:11px; font-weight:600 }
 #colors,.editActions { display:flex; flex-wrap:wrap; align-items:center; gap:9px; margin-block:10px }

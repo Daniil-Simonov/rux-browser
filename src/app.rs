@@ -3,7 +3,7 @@ use crate::{
     engine::{self, Result},
     events::{Command, Event, Proxy, WindowAction},
     extensions::{Action, Extension, Package, Source},
-    navigation,
+    navigation, permissions,
     storage::{Backdrop, Collection, Language, Options, Preferences, Profile, Startup, Theme},
     tabs::{
         Id,
@@ -75,6 +75,9 @@ pub fn run() -> Result<()> {
         extension_busy: false,
         extension_error: None,
         photo_error: false,
+        permissions: Default::default(),
+        rights: Vec::new(),
+        windows: Default::default(),
         reloaded: false,
         popup_view,
         popup: None,
@@ -198,6 +201,12 @@ struct App {
     extension_busy: bool,
     extension_error: Option<&'static str>,
     photo_error: bool,
+    /// Questions of sites that wait for the user.
+    permissions: permissions::Permissions,
+    /// Remembered answers, read when the settings open.
+    rights: Vec<permissions::Right>,
+    /// Windows that pages asked for.
+    windows: engine::Windows,
     /// Extensions lost by the engine were loaded again. Done once per session.
     reloaded: bool,
     popup_view: WebView,
@@ -468,10 +477,19 @@ impl App {
                 )?;
                 self.popup_view.zoom(self.options.scale())?;
             }
-            Event::Loading(id, loading) => match self.spaces.get_mut(id) {
-                Some(tab) => tab.loading = loading,
-                None => return Ok(()),
-            },
+            Event::Loading(id, loading) => {
+                let Some(tab) = self.spaces.get_mut(id) else {
+                    return Ok(());
+                };
+                tab.loading = loading;
+                // Another page replaces the one that asked.
+                if loading && self.forget_questions(id) {
+                    self.layout()?;
+                }
+            }
+            Event::Asked => self.layout()?,
+            Event::Rights(rights) => self.rights = rights,
+            Event::RightsChanged => return self.list_rights(),
             Event::Icon(url, data) => {
                 let Some(host) = navigation::site(&url).filter(|_| navigation::allowed(&url))
                 else {
@@ -577,23 +595,50 @@ impl App {
                     let url = view.url()?;
                     if navigation::allowed(&url) {
                         tab.url = url;
+                    } else if tab.opener.is_some() {
+                        // The opener can write into an empty window. It must not look like a site.
+                        tab.url.clear();
                     }
                     (tab.back, tab.forward) = engine::history(view)?;
                 }
             }
-            Event::OpenTab {
-                opener,
-                url,
-                background,
-            } => {
+            Event::OpenTab { opener, url } => {
                 let tabs = self.spaces.tabs_mut();
                 if !tabs.items.iter().any(|t| t.id == opener) {
                     return Ok(());
                 }
-                let id = tabs.open(url, background);
-                if !background {
-                    self.command(Command::Select { id })?;
+                tabs.open(url, true);
+            }
+            Event::OpenWindow => {
+                let Some(opening) = self.windows.borrow_mut().pop_front() else {
+                    return Ok(());
+                };
+                let tabs = self.spaces.tabs_mut();
+                if !tabs.items.iter().any(|t| t.id == opening.opener) {
+                    return Ok(());
                 }
+                // The address appears when the page really opens.
+                let id = tabs.open(String::new(), false);
+                if let Some(tab) = tabs.get_mut(id) {
+                    tab.opener = Some(opening.opener);
+                }
+                self.draft = None;
+                let page = self.prepare(id, true)?;
+                opening.give(&page)?;
+                self.pages.insert(id, page);
+                drop(opening);
+                self.command(Command::Select { id })?;
+            }
+            Event::CloseWindow(id) => {
+                let tabs = self.spaces.tabs_mut();
+                // Only a window opened by another page may close itself.
+                let Some(opener) = tabs.get_mut(id).and_then(|tab| tab.opener) else {
+                    return Ok(());
+                };
+                if tabs.active == id {
+                    tabs.select(opener);
+                }
+                self.command(Command::Close { id })?;
             }
             Event::InPage(id) => {
                 if let (Some(tab), Some(view)) = (self.spaces.get_mut(id), self.pages.get(&id)) {
@@ -711,7 +756,29 @@ impl App {
                 }
                 return Ok(());
             }
-            Command::Settings => self.panel = Some(Panel::Settings),
+            Command::Settings => {
+                self.panel = Some(Panel::Settings);
+                self.list_rights()?;
+            }
+            Command::Permit { ids, allow } => {
+                let asks = self.permissions.borrow_mut().take(&ids);
+                for ask in asks {
+                    ask.answer(allow)?;
+                }
+            }
+            Command::SetRight {
+                origin,
+                kind,
+                allow,
+            } => {
+                let known =
+                    |right: &permissions::Right| right.origin == origin && right.kind == kind;
+                if self.rights.iter().any(known) {
+                    let proxy = self.proxy.clone();
+                    permissions::change(self.web_view()?, &origin, kind, allow, &proxy)?;
+                }
+                return Ok(());
+            }
             Command::SetSearch { engine } => {
                 let next = Startup {
                     search: engine,
@@ -872,7 +939,7 @@ impl App {
                 if let Some(page) = self.pages.values().next() {
                     engine::clear_passwords(page, &self.proxy)?;
                 } else {
-                    let page = self.page(0)?;
+                    let page = self.page(0, false)?;
                     engine::clear_passwords(&page, &self.proxy)?;
                     self.helper = Some(page);
                 }
@@ -962,10 +1029,13 @@ impl App {
                 focus_address = true;
                 // An empty tab already shows the start page.
                 self.draft = self
-                    .spaces
-                    .get_mut(id)
-                    .is_some_and(|tab| !tab.url.is_empty())
-                    .then(Draft::default);
+                    .pages
+                    .contains_key(&id)
+                    .then(Draft::default)
+                    .or_else(|| {
+                        let tab = self.spaces.get_mut(id)?;
+                        (!tab.url.is_empty()).then(Draft::default)
+                    });
             }
             Command::CloseActive => return self.command(Command::Close { id }),
             Command::Close { id } => {
@@ -980,6 +1050,7 @@ impl App {
                 }
                 self.video.take_if(|video| *video == id);
                 self.hidden.remove(&id);
+                self.forget_questions(id);
                 if let Some(page) = self.pages.remove(&id)
                     && self.downloads.borrow().running(Some(id))
                 {
@@ -1038,7 +1109,10 @@ impl App {
                         // Reloading before the first address has opened would cancel it
                         // and leave the tab empty.
                         Command::Reload if !navigation::allowed(&page.url()?) => {
-                            if let Some(tab) = self.spaces.get_mut(id) {
+                            // A window that a page keeps empty has no address at all.
+                            if let Some(tab) =
+                                self.spaces.get_mut(id).filter(|tab| !tab.url.is_empty())
+                            {
                                 page.load_url(&tab.url)?;
                             }
                         }
@@ -1127,29 +1201,55 @@ impl App {
         self.command(Command::Select { id })
     }
 
-    fn page(&mut self, id: Id) -> Result<WebView> {
+    fn page(&mut self, id: Id, opened: bool) -> Result<WebView> {
         let (_, content) = self.bounds();
-        engine::page(
-            &self.window,
-            &mut self.context,
-            id,
-            &self.proxy,
-            content,
-            self.epoch,
-            &self.locale,
-        )
+        let host = engine::Host {
+            window: &self.window,
+            proxy: &self.proxy,
+            epoch: self.epoch,
+            locale: &self.locale,
+            windows: &self.windows,
+        };
+        engine::page(&host, &mut self.context, id, content, opened)
+    }
+
+    /// Forgets what the page of the tab asked for. Tells whether there was anything.
+    fn forget_questions(&self, id: Id) -> bool {
+        let gone = self.permissions.borrow_mut().forget(Some(id));
+        !gone.is_empty()
+    }
+
+    /// What the site on screen asks for. Panels cover both the site and its question.
+    fn question(&self) -> Option<permissions::Question> {
+        let active = self.spaces.tabs().active;
+        (self.panel.is_none() && self.pages.contains_key(&active))
+            .then(|| self.permissions.borrow().question(active))
+            .flatten()
+    }
+
+    fn list_rights(&mut self) -> Result<()> {
+        let proxy = self.proxy.clone();
+        permissions::list(self.web_view()?, &proxy)
     }
 
     fn create(&mut self, id: Id, url: &str) -> Result<()> {
-        let page = self.page(id)?;
+        let page = self.prepare(id, false)?;
+        page.load_url(url)?;
+        self.pages.insert(id, page);
+        Ok(())
+    }
+
+    /// A page with everything but an address.
+    fn prepare(&mut self, id: Id, opened: bool) -> Result<WebView> {
+        let page = self.page(id, opened)?;
         engine::passwords(&page, self.options.passwords)?;
         if self.options.page_zoom != 100 {
             page.zoom(f64::from(self.options.page_zoom) / 100.)?;
         }
         Manager::attach(&self.downloads, &page, id, &self.proxy)?;
-        page.load_url(url)?;
-        self.pages.insert(id, page);
-        Ok(())
+        permissions::Manager::attach(&self.permissions, &page, id, &self.proxy)?;
+        permissions::drop_old_refusals(&page, &self.profile.root)?;
+        Ok(page)
     }
 
     /// Puts pages that were out of sight for a while to sleep. Tells whether anything changed.
@@ -1163,12 +1263,14 @@ impl App {
         } else {
             vec![self.spaces.tabs().active]
         };
+        // A page that waits for the window it opened stays awake.
+        let openers: Vec<Id> = self.spaces.all_mut().filter_map(|tab| tab.opener).collect();
         let pages = &self.pages;
         self.hidden
             .retain(|id, _| pages.contains_key(id) && !visible.contains(id));
         let mut changed = false;
         for (&id, page) in &self.pages {
-            if visible.contains(&id) {
+            if visible.contains(&id) || openers.contains(&id) {
                 continue;
             }
             let since = *self.hidden.entry(id).or_insert_with(Instant::now);
@@ -1253,6 +1355,8 @@ impl App {
         self.pages.clear();
         self.video = None;
         self.retired.clear();
+        self.windows.borrow_mut().clear();
+        self.permissions.borrow_mut().forget(None);
         self.downloads.borrow_mut().abandon();
         let again = self
             .engine_failure
@@ -1314,8 +1418,12 @@ impl App {
         view_bounds(
             size,
             self.window.scale_factor(),
-            header_height(self.options.header(), error, self.draft.is_some())
-                * self.options.scale(),
+            header_height(
+                self.options.header(),
+                error,
+                self.draft.is_some(),
+                self.question().is_some(),
+            ) * self.options.scale(),
             self.options.side() * self.options.scale(),
             self.pages.contains_key(&self.spaces.tabs().active) && self.panel.is_none(),
         )
@@ -1327,6 +1435,7 @@ impl App {
         (self.fullscreen || self.video == Some(active))
             && self.panel.is_none()
             && self.draft.is_none()
+            && self.question().is_none()
             && self.pages.contains_key(&active)
     }
 
@@ -1418,7 +1527,7 @@ impl App {
     /// Any view of the site engine. Creates a hidden one while no page is open.
     fn web_view(&mut self) -> Result<&WebView> {
         if self.pages.is_empty() && self.helper.is_none() {
-            self.helper = Some(self.page(0)?);
+            self.helper = Some(self.page(0, false)?);
         }
         self.pages
             .values()
@@ -1620,6 +1729,8 @@ impl App {
             "transfers":self.downloads.borrow().running(None),
             "menu":self.popup.as_ref().is_some_and(|popup| popup.menu),
             "draft":self.draft,
+            "question":self.question(),
+            "rights":matches!(self.panel,Some(Panel::Settings)).then_some(&self.rights),
             "home":!self.pages.contains_key(&self.spaces.tabs().active)
         });
         self.shell
@@ -1644,9 +1755,11 @@ fn zoom_step(current: u16, step: i8) -> u16 {
     }
 }
 
-/// Heights match `#status` and `#newTab` in shell.css.
-fn header_height(base: f64, error: bool, draft: bool) -> f64 {
-    base + if error { 32. } else { 0. } + if draft { 56. } else { 0. }
+/// Heights match `#status`, `#newTab` and `#question` in style.css.
+fn header_height(base: f64, error: bool, draft: bool, question: bool) -> f64 {
+    base + if error { 32. } else { 0. }
+        + if draft { 56. } else { 0. }
+        + if question { 52. } else { 0. }
 }
 
 fn view_bounds(
@@ -1701,13 +1814,23 @@ mod tests {
         ] {
             for (error, offset) in [(false, normal), (true, warning)] {
                 let size = PhysicalSize::new(1200, 900);
-                let (shell, web) =
-                    view_bounds(size, scale, header_height(90., error, false), 0., true);
+                let (shell, web) = view_bounds(
+                    size,
+                    scale,
+                    header_height(90., error, false, false),
+                    0.,
+                    true,
+                );
                 assert_eq!(shell.size.to_physical::<u32>(scale).height, offset);
                 assert_eq!(web.position.to_physical::<i32>(scale).y, offset as i32);
                 assert_eq!(web.size.to_physical::<u32>(scale).height, 900 - offset);
-                let (panel, _) =
-                    view_bounds(size, scale, header_height(90., error, false), 0., false);
+                let (panel, _) = view_bounds(
+                    size,
+                    scale,
+                    header_height(90., error, false, false),
+                    0.,
+                    false,
+                );
                 assert_eq!(panel.size.to_physical::<u32>(scale), size);
             }
         }
@@ -1722,12 +1845,13 @@ mod tests {
             web.size.to_physical::<u32>(1.5),
             PhysicalSize::new(670, 725)
         );
-        assert_eq!(header_height(90., false, true), 146.);
-        assert_eq!(header_height(90., true, true), 178.);
+        assert_eq!(header_height(90., false, true, false), 146.);
+        assert_eq!(header_height(90., true, true, false), 178.);
+        assert_eq!(header_height(90., false, false, true), 142.);
         let (shell, web) = view_bounds(
             PhysicalSize::new(0, 0),
             2.,
-            header_height(90., true, true),
+            header_height(90., true, true, true),
             0.,
             true,
         );

@@ -3,7 +3,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { createHash, generateKeyPairSync } from 'node:crypto';
-import { mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { Session, site, sleep, template, until } from './harness.mjs';
 
@@ -599,6 +599,118 @@ test('base browser', { concurrency: 3 }, async t => {
       assert.deepEqual(await js('[startTitle.textContent,links.children.length]'), ['Мой старт', 2]);
       await rux.shell.click('#links button');
       await rux.wait(t => t.title === 'QA two', 'quick link');
+    }),
+
+    scenario('a login window keeps its opener, answers it and closes itself', async (rux, web) => {
+      const tabs = async () => (await rux.state()).tabs.items.length;
+      await rux.open(web.url + '/one', 'QA one');
+      const page = await rux.page(web.url + '/one');
+      await page.eval(`window.answers=[];onmessage=e=>answers.push(e.data);void 0`);
+      assert.equal(await page.eval(`!!(window.login=open('/two','login','width=500,height=600'))`, true), true);
+      await rux.wait(t => t.url === web.url + '/two' && t.title === 'QA two', 'login tab');
+      const login = await rux.page(web.url + '/two');
+      assert.equal(await login.eval('!!opener'), true);
+      await login.eval(`opener.postMessage('signed in',location.origin);setTimeout(close,300);void 0`);
+      await rux.wait(t => t.url === web.url + '/one', 'back to the site');
+      assert.equal(await tabs(), 1);
+      assert.deepEqual(await page.eval('answers'), ['signed in']);
+      assert.equal(await page.eval('login.closed'), true);
+
+      // Many sites open an empty window first and send it to the address later.
+      await page.eval(`window.login=open('about:blank','login');login.document.title='fake';void 0`, true);
+      await until(async () => await tabs() === 2, 'empty window');
+      assert.equal(await rux.shell.eval('address.value'), '', 'an empty window shows no address');
+      await rux.send('reload');
+      await page.eval(`login.location='/two';void 0`);
+      await rux.wait(t => t.url === web.url + '/two' && t.title === 'QA two', 'sent to the address');
+      await page.eval(`login.location='about:blank';void 0`);
+      await rux.wait(t => t.url === '', 'the old address is gone with its page');
+      await page.eval(`login.close()`);
+      await rux.wait(t => t.url === web.url + '/one', 'closed by the site');
+      await page.eval('close()');
+      await sleep(500);
+      assert.equal(await tabs(), 1, 'a usual tab does not close itself');
+    }),
+
+    scenario('sites ask for rights and the answers are kept', async (rux, web) => {
+      const js = code => rux.shell.eval(code);
+      const shown = () => js('question.hidden?null:questionSite.textContent+" "+questionText.textContent');
+      const asked = text => until(async () => new RegExp(text).test(await shown()), 'question ' + text);
+      const quiet = () => until(async () => await shown() === null, 'no question');
+      const press = async id => { await until(() => js(`!${id}.disabled`), id); await rux.shell.click('#' + id); await quiet(); };
+      const answer = () => until(() => page.eval('window.result'), 'answer to the page');
+      const media = what => page.eval(`window.result=null;navigator.mediaDevices.getUserMedia(${JSON.stringify(what)}).then(()=>result='ok',e=>result=e.name);void 0`, true);
+      const status = name => page.eval(`navigator.permissions.query({name:'${name}'}).then(s=>s.state)`);
+      const settings = async () => { await rux.send('settings'); await until(() => js('!!document.querySelector("#rights p")'), 'list'); };
+      // A refusal remembered by an older Rux, which the user never saw.
+      await rux.close();
+      const file = join(rux.data, 'Web/EBWebView/Default/Preferences'), kept = JSON.parse(readFileSync(file, 'utf8'));
+      rmSync(join(rux.data, 'permissions-1'), { force: true });
+      ((kept.profile ??= {}).content_settings ??= {}).exceptions = { ...kept.profile.content_settings.exceptions, media_stream_mic: { [web.url + ',*']: { setting: 2 } } };
+      writeFileSync(file, JSON.stringify(kept));
+      await rux.start();
+      await rux.open(web.url + '/one', 'QA one');
+      let page = await rux.page(web.url + '/one');
+      await until(async () => await status('microphone') === 'prompt', 'old refusal dropped');
+
+      assert.equal(await page.eval('Notification.requestPermission()'), 'denied', 'no question without a click');
+      assert.equal(await status('notifications'), 'prompt');
+      assert.equal(await shown(), null);
+
+      const full = await page.eval('innerHeight');
+      await media({ audio: true });
+      await asked('127.0.0.1.*к микрофону$');
+      assert.ok(await page.eval('innerHeight') < full, 'the question is above the page');
+      assert.equal(await js('document.querySelector("header").getBoundingClientRect().height'), await js('innerHeight'), 'the question is fully visible');
+      await press('permitLater');
+      assert.equal(await answer(), 'NotAllowedError');
+      assert.equal(await status('microphone'), 'prompt', 'closing is not a refusal for good');
+      await until(async () => await page.eval('innerHeight') === full, 'full height again');
+
+      await media({ audio: true, video: true });
+      for (let i = 0; i < 2 && !await page.eval('window.result'); i++) {
+        await until(async () => await shown() || await page.eval('window.result'), 'camera and microphone');
+        if (await shown()) { await until(() => js('!permitAllow.disabled'), 'ready'); await rux.shell.click('#permitAllow'); await sleep(400); }
+      }
+      assert.equal(await answer(), 'ok');
+      await media({ audio: true });
+      assert.equal(await answer(), 'ok', 'allowed without a question');
+      assert.equal(await shown(), null);
+
+      await page.eval(`window.result=null;Notification.requestPermission().then(r=>result=r);void 0`, true);
+      await asked('к показу уведомлений');
+      await press('permitDeny');
+      assert.equal(await answer(), 'denied');
+      assert.equal(await status('notifications'), 'denied');
+
+      // The question goes away together with the page or the tab.
+      await page.eval(`navigator.geolocation.getCurrentPosition(()=>{},()=>{});void 0`, true);
+      await asked('местоположению');
+      await rux.send('downloads');
+      await quiet();
+      await rux.send('dismiss');
+      await asked('местоположению');
+      await rux.openNew(web.url + '/two', 'QA two');
+      await quiet();
+      await rux.send('closeActive');
+      await asked('местоположению');
+      await rux.open(web.url + '/two', 'QA two');
+      await quiet();
+
+      await rux.restart();
+      await rux.wait(t => t.title === 'QA two', 'restored');
+      page = await rux.page(web.url + '/two');
+      await media({ audio: true });
+      assert.equal(await answer(), 'ok', 'remembered after a restart');
+      await settings();
+      const list = () => js('[...document.querySelectorAll("#rights .right")].map(r=>[r.querySelector("small").textContent,r.querySelector("input").checked].join())');
+      await until(async () => (await list()).join('|') === 'Микрофон,true|Камера,true|Уведомления,false', 'list of answers');
+      await rux.shell.click('#rights .right input');
+      await until(async () => (await list())[0] === 'Микрофон,false', 'forbidden in the settings');
+      assert.equal(await status('microphone'), 'denied');
+      await rux.shell.click('#rights .right .icon');
+      await until(async () => (await list()).join('|') === 'Камера,true|Уведомления,false', 'forgotten');
+      assert.equal(await status('microphone'), 'prompt');
     }),
     // Next scenario
   ]);

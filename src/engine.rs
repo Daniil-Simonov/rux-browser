@@ -4,7 +4,12 @@ use crate::{
     storage::Language,
     tabs::Id,
 };
-use std::{cell::Cell, error::Error, rc::Rc};
+use std::{
+    cell::{Cell, RefCell},
+    collections::VecDeque,
+    error::Error,
+    rc::Rc,
+};
 use tao::window::Window;
 use webview2_com::{Microsoft::Web::WebView2::Win32::*, *};
 use windows::{
@@ -33,20 +38,63 @@ pub fn base(context: &mut WebContext) -> WebViewBuilder<'_> {
         .with_permission_handler(|_| PermissionResponse::Deny)
 }
 
+/// A window requested by a page. Until it is dropped the page waits for an answer.
+pub struct Opening {
+    pub opener: Id,
+    args: ICoreWebView2NewWindowRequestedEventArgs,
+    deferral: ICoreWebView2Deferral,
+}
+
+/// Requests cannot travel inside events: COM objects stay on the window thread.
+pub type Windows = Rc<RefCell<VecDeque<Opening>>>;
+
+impl Opening {
+    /// Gives the page a new view. The engine then opens the address in it.
+    pub fn give(&self, view: &WebView) -> Result<()> {
+        unsafe { self.args.SetNewWindow(&view.webview())? };
+        Ok(())
+    }
+}
+
+impl Drop for Opening {
+    fn drop(&mut self) {
+        unsafe {
+            let _ = self.deferral.Complete();
+        }
+    }
+}
+
+const BLANK: &str = "about:blank";
+
 /// A view for sites. All of them share one engine, so the options must match.
 fn web(context: &mut WebContext) -> WebViewBuilder<'_> {
     base(context).with_browser_extensions_enabled(true)
 }
 
+/// What every page shares with the window.
+pub struct Host<'a> {
+    pub window: &'a Window,
+    pub proxy: &'a Proxy,
+    pub epoch: u64,
+    pub locale: &'a Rc<Cell<Language>>,
+    pub windows: &'a Windows,
+}
+
+/// `opened` marks a window that another page asked for.
 pub fn page(
-    window: &Window,
+    host: &Host,
     context: &mut WebContext,
     id: Id,
-    proxy: &Proxy,
     bounds: Rect,
-    epoch: u64,
-    locale: &Rc<Cell<Language>>,
+    opened: bool,
 ) -> Result<WebView> {
+    let Host {
+        window,
+        proxy,
+        epoch,
+        locale,
+        windows,
+    } = *host;
     let title = proxy.clone();
     let nav = proxy.clone();
 
@@ -56,15 +104,14 @@ pub fn page(
         .with_visible(false)
         .with_focused(false)
         .with_navigation_handler(move |url| {
-            let allowed = navigation::allowed(&url);
+            // Pages often open an empty window first and send it to an address later.
+            let allowed = navigation::allowed(&url) || opened && url == BLANK;
             post(
                 &nav,
                 Event::Status(id, if allowed { None } else { Some("blocked") }),
             );
             allowed
         })
-        // The decision is made below, where WebView2 tells who asked for the window.
-        .with_new_window_req_handler(|_, _| NewWindowResponse::Deny)
         .with_document_title_changed_handler(move |title_text| {
             post(
                 &title,
@@ -169,6 +216,15 @@ pub fn page(
                 })),
                 &mut token,
             )?;
+        let closing = proxy.clone();
+        core.add_WindowCloseRequested(
+            &WindowCloseRequestedEventHandler::create(Box::new(move |_, _| {
+                post(&closing, Event::CloseWindow(id));
+                Ok(())
+            })),
+            &mut token,
+        )?;
+        let windows = windows.clone();
         core.add_NewWindowRequested(
             &NewWindowRequestedEventHandler::create(Box::new(move |_, args| {
                 let Some(args) = args else { return Ok(()) };
@@ -178,18 +234,21 @@ pub fn page(
                 let mut raw = windows::core::PWSTR::null();
                 args.Uri(&mut raw)?;
                 let url = take_pwstr(raw);
-                post(
-                    &popup,
-                    if user.as_bool() && navigation::allowed(&url) {
-                        Event::OpenTab {
-                            opener: id,
-                            url,
-                            background: GetKeyState(VK_CONTROL.0.into()) < 0,
-                        }
-                    } else {
-                        Event::Status(id, Some("popup"))
-                    },
-                );
+                let address = navigation::allowed(&url);
+                let event = if !user.as_bool() || !(address || url.is_empty() || url == BLANK) {
+                    Event::Status(id, Some("popup"))
+                } else if address && GetKeyState(VK_CONTROL.0.into()) < 0 {
+                    Event::OpenTab { opener: id, url }
+                } else {
+                    let deferral = args.GetDeferral()?;
+                    windows.borrow_mut().push_back(Opening {
+                        opener: id,
+                        args,
+                        deferral,
+                    });
+                    Event::OpenWindow
+                };
+                post(&popup, event);
                 Ok(())
             })),
             &mut token,
@@ -537,7 +596,7 @@ pub fn extension_page(
     Ok(view)
 }
 
-fn profile(view: &WebView) -> Result<ICoreWebView2Profile7> {
+pub fn profile(view: &WebView) -> Result<ICoreWebView2Profile7> {
     unsafe {
         Ok(view
             .webview()

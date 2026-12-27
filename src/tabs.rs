@@ -23,6 +23,9 @@ pub struct Tab {
     pub muted: bool,
     pub sleeping: bool,
     pub loading: bool,
+    /// The tab whose page opened this one and may still talk to it.
+    #[serde(skip)]
+    pub opener: Option<Id>,
     /// Page zoom in percent. Zero until the engine reports a change.
     pub zoom: u16,
 }

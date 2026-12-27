@@ -130,6 +130,17 @@ pub enum Command {
         options: crate::storage::Options,
     },
     ClearPasswords,
+    /// The answer to the question of a site. `None` closes it, the site may ask again.
+    Permit {
+        ids: Vec<u64>,
+        allow: Option<bool>,
+    },
+    /// Changes a remembered answer. `None` forgets it.
+    SetRight {
+        origin: String,
+        kind: crate::permissions::Kind,
+        allow: Option<bool>,
+    },
     /// Chooses the user's own wallpaper, or deletes it.
     Photo {
         remove: bool,
@@ -174,12 +185,20 @@ pub enum Event {
     Command(Command),
     Changed(Id),
     PageFocus(Id),
-    /// The user followed a link that asks for a new window.
+    /// The user sent a link to a background tab.
     OpenTab {
         opener: Id,
         url: String,
-        background: bool,
     },
+    /// A page opened a window and stays connected with it. The request waits in `Windows`.
+    OpenWindow,
+    /// The page of a tab closed itself.
+    CloseWindow(Id),
+    /// A site waits for a permission.
+    Asked,
+    /// Remembered answers to the sites.
+    Rights(Vec<crate::permissions::Right>),
+    RightsChanged,
     /// The address changed without loading a new document.
     InPage(Id),
     /// The site engine exited. Pages of this epoch are dead, later ones are not.

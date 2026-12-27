@@ -7,6 +7,7 @@ mod events;
 mod extensions;
 mod frame;
 mod navigation;
+mod permissions;
 mod shell;
 mod storage;
 mod tabs;
