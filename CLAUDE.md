@@ -35,7 +35,7 @@
 | Меню «⋮» и подсказки адреса | отдельный маленький WebView: `ui/popup.html`, `ui/popup.js`, `src/app.rs` (`Popup`, `show_popup`); список подсказок `ui/suggest.js` |
 | Иконки и значки сайтов | `ui/icons.js`, `src/storage/icons.rs`, `Event::Icon` |
 | Обои новой вкладки и их цвета | `ui/scenes.js`; имя обоев добавить в `Backdrop` (`src/storage/options.rs`) и в подписи `ui/options.js` |
-| Своё фото на обои | `src/wallpaper.rs`, `Command::Photo`, раздача `/wallpaper` в `src/shell.rs`, `drawPhoto` в `ui/options.js`, цвета `paletteOf` и `scheme` в `ui/themes.js` |
+| Своё фото, GIF и видео на обои, кадр и фильтры (`lens`) | `src/wallpaper.rs`, `Command::Photo`, раздача `/wallpaper` в `src/shell.rs`, `drawPhoto` в `ui/options.js`, цвета `paletteOf` и `scheme` в `ui/themes.js` |
 | Блокировка рекламы | `src/guard.rs` (списки, правила, перехват), `Command::Guard*`, `Event::Rules`, `App::shield`, `ui/guard.js`, высота в `header_height` и `#shieldLine`, списки в `RuxData/Filters` |
 | Разрешения сайтов (камера, микрофон и др.) | `src/permissions.rs`, `Command::Permit`, `Command::SetRight`, `ui/permissions.js`, высота в `header_height` и `#question` |
 | Окна, открытые страницей, вход через другие сервисы | `src/engine.rs` (`Opening`), `src/app.rs` (`OpenWindow`, `CloseWindow`), `Tab::opener` |

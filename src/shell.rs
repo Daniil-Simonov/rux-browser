@@ -9,7 +9,7 @@ use wry::{NewWindowResponse, WebContext, WebView, WebViewBuilderExtWindows, http
 const DOCUMENT: &str = "https://rux.localhost/";
 /// The menu and suggestions, a small view above the page.
 const POPUP: &str = "https://rux.localhost/popup.html";
-const CSP: &str = "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; base-uri 'none'; form-action 'none'; frame-ancestors 'none'";
+const CSP: &str = "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; media-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'";
 
 fn asset(path: &str) -> Option<(&'static str, &'static [u8])> {
     const JS: &str = "text/javascript; charset=utf-8";
@@ -57,17 +57,32 @@ fn view(
         .with_https_scheme(true)
         .with_custom_protocol("rux".into(), move |_, request| {
             let path = request.uri().path();
+            let mut range = None;
             let resource = if request.uri().host() != Some("localhost") {
                 None
             } else if path == "/wallpaper" {
-                crate::wallpaper::read(&root).map(|(kind, data)| (kind, Cow::Owned(data)))
+                let asked = request.headers().get("Range").and_then(|r| r.to_str().ok());
+                crate::wallpaper::read(&root, asked).map(|part| {
+                    range = part.range;
+                    (part.kind, Cow::Owned(part.data))
+                })
             } else {
                 asset(path).map(|(kind, data)| (kind, Cow::Borrowed(data)))
             };
             let found = resource.is_some();
             let (kind, bytes) = resource.unwrap_or(("text/plain", Cow::Borrowed(b"")));
-            Response::builder()
-                .status(if found { 200 } else { 404 })
+            let status = match (found, &range) {
+                (false, _) => 404,
+                (true, None) => 200,
+                (true, Some(_)) => 206,
+            };
+            let mut response = Response::builder();
+            if let Some(range) = range {
+                response = response.header("Content-Range", range);
+            }
+            response
+                .status(status)
+                .header("Accept-Ranges", "bytes")
                 .header("Content-Type", kind)
                 .header("Content-Security-Policy", CSP)
                 .header("X-Content-Type-Options", "nosniff")

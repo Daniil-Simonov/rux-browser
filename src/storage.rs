@@ -4,7 +4,7 @@ mod addons;
 mod icons;
 mod library;
 mod options;
-pub use options::{Backdrop, Options};
+pub use options::{Backdrop, Fit, Media, Options};
 mod session;
 pub use library::{Collection, PAGE_SIZE};
 pub use session::Startup;

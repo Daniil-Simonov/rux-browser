@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { readable } from '../ui/icons.js';
 import { backdropOf, scenes } from '../ui/scenes.js';
 import { isAddress, suggestions } from '../ui/suggest.js';
-import { moveItem } from '../ui/options.js';
+import { lens, moveItem } from '../ui/options.js';
 import { storeItem } from '../ui/extensions.js';
 import { colorsOf, contrast, isDark, paletteOf, scheme } from '../ui/themes.js';
 
@@ -83,4 +83,10 @@ test('The daily wallpaper changes every day and a missing photo is not shown', (
 
 test('A dragged tile takes the place of the one under it', () => {
   assert.deepEqual([moveItem([1, 2, 3], 0, 2), moveItem([1, 2, 3], 2, 0), moveItem([1, 2, 3], 1, 1)], [[2, 3, 1], [3, 1, 2], [1, 2, 3]]);
+});
+
+test('Framing touches only the own wallpaper, filters work for any of them', () => {
+  const look = { backdrop: 'own', blur: 0, bright: 100, vivid: 100, filter: 'none', closer: 150, flip: true, fit: 'contain', focusX: 20, focusY: 80 };
+  assert.deepEqual(lens(look), { filter: 'none', transform: 'scale(-1.5,1.5)', fit: 'contain', point: '20% 80%' });
+  assert.deepEqual(lens({ ...look, backdrop: 'dusk', blur: 4, vivid: 0, filter: 'mono' }), { filter: 'saturate(0) grayscale(1) blur(4px)', transform: 'scale(1.12,1.12)', fit: 'cover', point: '50% 50%' });
 });

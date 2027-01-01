@@ -4,7 +4,7 @@
   --bg:#f6f7f9; --surface:#ffffff; --strip:#dfe3ea; --card:#ffffff; --field:#eef0f4;
   --ink:#1d2127; --on-panel:var(--ink); --muted:#5b636f; --line:#dde1e7; --hover:#e8ebf0;
   --accent:#3f9c5a; --on-accent:#ffffff; --focus:#2f8a4b; --warn:#b3401f; --shadow:0 10px 34px #0000002b;
-  --row:42px; --tools:48px; --side:240px; --head:calc(var(--row) + var(--tools)); --radius:10px; --dim:0; --blur:0px; --searchWidth:680px; --tile:52px;
+  --row:42px; --tools:48px; --side:240px; --head:calc(var(--row) + var(--tools)); --radius:10px; --dim:0; --searchWidth:680px; --tile:52px;
   --on-scene:var(--ink); accent-color:var(--focus);
 }
 :root[data-theme=dark] {
@@ -171,12 +171,11 @@ header { position:relative; color:var(--on-panel); background:var(--surface) }
 #home { position:relative; display:flex; height:calc(100vh - var(--head)); overflow:hidden }
 body:has(#status:not([hidden])) :is(#home,#desk,.sheet,#commandPanel) { height:calc(100vh - var(--head) - 32px) }
 #scene { position:absolute; inset:0; background:linear-gradient(140deg,color-mix(in srgb,var(--accent) 10%,var(--bg)),var(--bg) 70%) }
-#scene :is(svg,img) { width:100%; height:100%; display:block; object-fit:cover }
+#scene > * { width:100%; height:100%; display:block; object-fit:var(--lens-fit); object-position:var(--lens-point); filter:var(--lens-filter); transform:var(--lens-transform); transform-origin:var(--lens-point) }
 #scene::after { content:""; position:absolute; inset:0; background:#000; opacity:var(--dim) }
 [data-day] #scene::after { background:#fff }
 #scene { overflow:hidden }
-[data-blur] #scene > * { filter:blur(var(--blur)); transform:scale(1.12) }
-#scene :is(svg,img) { animation:appear .35s ease-out }
+#scene > * { animation:appear .35s ease-out }
 @keyframes appear { from { opacity:0 } }
 [data-backdrop=dots] #scene { background:radial-gradient(color-mix(in srgb,var(--ink) 26%,transparent) .8px,transparent 1px) 0 0/18px 18px,var(--bg) }
 [data-backdrop=grid] #scene { background:linear-gradient(var(--line) 1px,transparent 1px) 0 0/32px 32px,linear-gradient(90deg,var(--line) 1px,transparent 1px) 0 0/32px 32px,var(--bg) }
@@ -248,8 +247,8 @@ body:has(#status:not([hidden])) :is(#home,#desk,.sheet,#commandPanel) { height:c
 #lookPanel h3 { font-size:13px; margin:18px 0 9px; opacity:.75; font-weight:600 }
 #scenes { display:grid; grid-template-columns:1fr 1fr; gap:9px }
 #scenes button { border-radius:var(--radius); overflow:hidden; position:relative; height:84px; text-align:left; background:var(--field) }
-#scenes button :is(svg,img) { object-fit:cover }
-#scenes button :is(svg,img) { position:absolute; inset:0; width:100%; height:100% }
+#scenes button :is(svg,img,video) { object-fit:cover }
+#scenes button :is(svg,img,video) { position:absolute; inset:0; width:100%; height:100% }
 #scenes button span { position:absolute; left:9px; bottom:6px; font-size:12.5px; font-weight:600; color:#fff; text-shadow:0 1px 5px #000c }
 #scenes button[data-scene=own] { grid-column:1/-1 }
 #scenes button.flat span { color:inherit; text-shadow:none }

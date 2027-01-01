@@ -550,6 +550,78 @@ test('base browser', { concurrency: Number(process.env.RUX_WINDOWS ?? 3) }, asyn
       await until(async () => (await options()).photo === 0, 'photo deleted');
       assert.ok(!readdirSync(rux.data).some(name => name.startsWith('wallpaper')));
     }),
+    scenario('a video and an animated picture live on the new tab', async (rux, web) => {
+      const js = code => rux.shell.eval(code), options = async () => (await rux.state()).options;
+      const set = async (key, value) => {
+        await js(`(()=>{const n=document.querySelector('#lookPanel [data-option=${key}]');if(n.type==='checkbox')n.checked=${JSON.stringify(value)};else n.value=${JSON.stringify(value)};n.dispatchEvent(new Event('change'))})()`);
+        await until(async () => (await options())[key] === value, key);
+      };
+      const shown = key => js(`!document.querySelector('#lookPanel [data-option=${key}]').closest('label').hidden`);
+      const style = name => js(`getComputedStyle(document.querySelector('#scene > *')).${name}`);
+      // Two seconds of a green square, recorded by the page itself.
+      await rux.open(web.url + '/one', 'QA one');
+      const page = await rux.page(web.url + '/one');
+      await page.eval(`(()=>{const c=document.createElement('canvas');c.width=160;c.height=90;const x=c.getContext('2d'),r=new MediaRecorder(c.captureStream(20),{mimeType:'video/webm'}),parts=[];
+        let n=0;const t=setInterval(()=>{x.fillStyle='rgb(20,'+(120+n%40)+',60)';x.fillRect(0,0,160,90);n++},50);
+        r.ondataavailable=e=>parts.push(e.data);r.onstop=async()=>{clearInterval(t);const b=new Uint8Array(await new Blob(parts).arrayBuffer());window.result=btoa(String.fromCharCode(...b))};
+        r.start();setTimeout(()=>r.stop(),2000)})()`);
+      const file = join(rux.dir, 'моё видео.webm'), gif = join(rux.dir, 'кот.gif'), bad = join(rux.dir, 'плохое.webm');
+      writeFileSync(file, Buffer.from(await until(() => page.eval('window.result'), 'recorded'), 'base64'));
+      // Two frames: red, then blue.
+      writeFileSync(gif, Buffer.from('47494638396101000100800000ff00000000ff21ff0b4e45545343415045322e30030100000021f904000a0000002c00000000010001000002024401003b'.replace('02024401003b', '0202440100' + '21f904000a0000002c000000000100010000' + '02024c01003b'), 'hex'));
+      writeFileSync(bad, Buffer.concat([Buffer.from('1a45dfa3', 'hex'), Buffer.alloc(200)]));
+      await rux.send('closeActive');
+      await until(() => js('!home.hidden'), 'start page');
+      await rux.shell.click('#customize');
+      assert.equal(await shown('closer'), false, 'no framing for a drawn wallpaper');
+
+      await rux.shell.click('#photoPick');
+      await rux.choose(file);
+      const video = code => js(`(v=>${code})(document.querySelector('#scene video'))`);
+      await until(() => video('v&&!v.paused&&v.videoWidth===160'), 'playing');
+      await until(async () => (await options()).palette, 'colors from the video');
+      assert.equal((await options()).media, 'video');
+      assert.ok(await shown('closer') && await shown('speed') && await shown('motion'));
+      // The second round needs the beginning of the file again.
+      await js(`window.rounds=0;document.querySelector('#scene video').addEventListener('seeked',()=>rounds++);void 0`);
+      await until(() => js('rounds>0'), 'played again from the start');
+
+      await set('closer', 200); await set('flip', true); await set('focusX', 10); await set('filter', 'mono'); await set('bright', 80); await set('fit', 'contain'); await set('speed', 50);
+      assert.equal(await style('transform'), 'matrix(-2, 0, 0, 2, 0, 0)');
+      assert.equal(await style('filter'), 'brightness(0.8) grayscale(1)');
+      assert.equal(await style('objectFit'), 'contain');
+      assert.equal(await video('v.playbackRate'), .5);
+      await set('motion', false);
+      await until(() => video('v.paused'), 'paused');
+      await set('motion', true);
+      await until(() => video('!v.paused'), 'plays again');
+      await rux.send('window', { action: 'minimize' });
+      await until(() => video('v.paused'), 'rests in a minimized window');
+      await rux.show();
+      await until(() => video('!v.paused'), 'back with the window');
+      await rux.open(web.url + '/two', 'QA two');
+      await until(() => video('v.paused'), 'rests behind a site');
+      await rux.send('closeActive');
+      await until(() => video('!v.paused'), 'back on the start page');
+
+      await rux.restart();
+      await until(() => video('v&&!v.paused&&v.playbackRate===.5'), 'after a restart');
+      await rux.shell.click('#customize');
+      await rux.shell.click('#photoPick');
+      await rux.choose(bad);
+      await until(() => js('photoStatus.textContent!==""'), 'a damaged video is reported');
+
+      await rux.shell.click('#photoPick');
+      await rux.choose(gif);
+      await until(() => js('document.querySelector("#scene img")?.naturalWidth===1'), 'animated picture');
+      assert.deepEqual([(await options()).media, (await options()).closer], ['moving', 100], 'the framing starts over');
+      assert.equal(await shown('speed'), false);
+      await set('motion', false);
+      await until(() => js('!!document.querySelector("#scene canvas")'), 'first frame stays');
+      await rux.shell.click('#photoDrop');
+      await until(() => js('!!document.querySelector("#scene svg")'), 'deleted');
+    }),
+
     scenario('look, links, passwords and translation follow the settings', async (rux, web) => {
       const js = code => rux.shell.eval(code);
       const set = (id, value) => js(`{const e=document.getElementById('${id}');typeof e.checked==='boolean'&&e.type==='checkbox'?e.checked=${JSON.stringify(value)}:e.value=${JSON.stringify(String(value))};e.dispatchEvent(new Event('change'))}`);

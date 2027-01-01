@@ -40,6 +40,36 @@ pub enum TabShape {
     Line,
 }
 
+/// What the user's own wallpaper is.
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Media {
+    Still,
+    /// An animated picture.
+    Moving,
+    Video,
+}
+
+/// How the user's own wallpaper fills the window.
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Fit {
+    Cover,
+    Contain,
+    Fill,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Filter {
+    None,
+    Mono,
+    Sepia,
+    Warm,
+    Cold,
+    Film,
+}
+
 /// Height of the search on the new tab.
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
@@ -107,6 +137,20 @@ pub struct Options {
     /// Veil over the wallpaper in percent and its blur in pixels.
     pub dim: u8,
     pub blur: u8,
+    /// Brightness and saturation in percent.
+    pub bright: u16,
+    pub vivid: u16,
+    pub filter: Filter,
+    pub media: Media,
+    pub fit: Fit,
+    /// The point that stays in sight, and the size around it, in percent.
+    pub focus_x: u8,
+    pub focus_y: u8,
+    pub closer: u16,
+    pub flip: bool,
+    /// An animated picture or a video plays, a video at this speed in percent.
+    pub motion: bool,
+    pub speed: u16,
     pub tabs: TabShape,
     /// Width of the tab column.
     pub side_width: u16,
@@ -154,6 +198,17 @@ impl Default for Options {
             palette: None,
             dim: 0,
             blur: 0,
+            bright: 100,
+            vivid: 100,
+            filter: Filter::None,
+            media: Media::Still,
+            fit: Fit::Cover,
+            focus_x: 50,
+            focus_y: 50,
+            closer: 100,
+            flip: false,
+            motion: true,
+            speed: 100,
             tabs: TabShape::Joined,
             side_width: 240,
             logo: true,
@@ -189,6 +244,12 @@ impl Options {
             && self.palette.as_ref().is_none_or(Colors::valid)
             && self.dim <= 80
             && self.blur <= 40
+            && (30..=170).contains(&self.bright)
+            && self.vivid <= 200
+            && self.focus_x <= 100
+            && self.focus_y <= 100
+            && (100..=300).contains(&self.closer)
+            && (25..=200).contains(&self.speed)
             && (180..=400).contains(&self.side_width)
             && (480..=1000).contains(&self.search_width)
             && self.shown.len() <= 8
@@ -279,6 +340,8 @@ mod tests {
             r#"{"translate":"r&"}"#,
             r#"{"font":"other"}"#,
             r#"{"dim":90}"#,
+            r#"{"closer":20}"#,
+            r#"{"filter":"url(x)"}"#,
             r#"{"sideWidth":20}"#,
             r##"{"palette":{"accent":"red","background":"#000000","panel":"#000000"}}"##,
             "{",

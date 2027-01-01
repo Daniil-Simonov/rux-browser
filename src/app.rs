@@ -5,7 +5,7 @@ use crate::{
     extensions::{Action, Extension, Package, Source},
     guard::{self, Guard},
     navigation, permissions,
-    storage::{Backdrop, Collection, Language, Options, Preferences, Profile, Startup, Theme},
+    storage::{Backdrop, Collection, Fit, Language, Options, Preferences, Profile, Startup, Theme},
     tabs::{
         Id,
         spaces::{Snapshot, Workspaces},
@@ -80,6 +80,7 @@ pub fn run() -> Result<()> {
         extension_busy: false,
         extension_error: None,
         photo_error: false,
+        resting: false,
         permissions: Default::default(),
         rights: Vec::new(),
         guard: Default::default(),
@@ -224,6 +225,8 @@ struct App {
     extension_busy: bool,
     extension_error: Option<&'static str>,
     photo_error: bool,
+    /// The window is minimized.
+    resting: bool,
     /// Questions of sites that wait for the user.
     permissions: permissions::Permissions,
     /// Remembered answers, read when the settings open.
@@ -969,16 +972,30 @@ impl App {
                 } else {
                     let window = HWND(self.window.hwnd() as _);
                     let kind = (
-                        w!("JPG, PNG, WEBP, AVIF, GIF, BMP"),
-                        w!("*.jpg;*.jpeg;*.jfif;*.png;*.webp;*.avif;*.gif;*.bmp"),
+                        w!("JPG, PNG, WEBP, AVIF, GIF, BMP, MP4, WEBM"),
+                        w!(
+                            "*.jpg;*.jpeg;*.jfif;*.png;*.webp;*.avif;*.gif;*.bmp;*.mp4;*.m4v;*.webm"
+                        ),
                     );
                     let Some(path) = crate::extensions::choose(window, Some(kind)) else {
                         return Ok(());
                     };
-                    if !crate::wallpaper::save(&self.profile.root, &path) {
+                    let Some(media) = crate::wallpaper::save(&self.profile.root, &path) else {
                         self.photo_error = true;
                         return Ok(());
-                    }
+                    };
+                    // The framing was made for the previous picture.
+                    next = Options {
+                        media,
+                        fit: Fit::Cover,
+                        focus_x: 50,
+                        focus_y: 50,
+                        closer: 100,
+                        flip: false,
+                        motion: true,
+                        speed: 100,
+                        ..next
+                    };
                     next.backdrop = Backdrop::Own;
                     next.daily = false;
                     // A new number makes the panel load the new picture.
@@ -1657,6 +1674,13 @@ impl App {
     }
 
     fn resized(&mut self) -> Result<()> {
+        // A video on the new tab has nobody to play for.
+        let rest = self.window.is_minimized();
+        if rest != self.resting {
+            self.resting = rest;
+            self.shell
+                .evaluate_script(&format!("window.restScene?.({rest})"))?;
+        }
         self.layout()?;
         let maximized = self.window.is_maximized();
         if self.maximized != maximized || self.popup.is_some() {

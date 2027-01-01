@@ -179,6 +179,19 @@ export class Rux {
     return new Promise((ok, fail) => execFile('powershell', ['-NoProfile', '-Command', script], { env: { ...process.env, RUX_PATH: path } },
       (error, _, text) => error ? fail(new Error('no file window from Rux ' + text)) : ok()));
   }
+  // Brings a minimized window back, like a click in the taskbar.
+  show() {
+    const script = `Add-Type -Namespace Q -Name S -MemberDefinition '
+      [DllImport("user32.dll", CharSet=CharSet.Unicode)] public static extern IntPtr FindWindowEx(IntPtr p, IntPtr a, string c, string t);
+      [DllImport("user32.dll")] public static extern int GetWindowThreadProcessId(IntPtr h, out int p);
+      [DllImport("user32.dll")] public static extern bool IsIconic(IntPtr h);
+      [DllImport("user32.dll")] public static extern bool ShowWindow(IntPtr h, int c);'
+      $h=[IntPtr]::Zero
+      while(($h=[Q.S]::FindWindowEx([IntPtr]::Zero,$h,[NullString]::Value,[NullString]::Value)) -ne [IntPtr]::Zero){ $p=0; [void][Q.S]::GetWindowThreadProcessId($h,[ref]$p)
+        if($p -eq ${this.child.pid} -and [Q.S]::IsIconic($h)){ [void][Q.S]::ShowWindow($h,9); exit 0 } }
+      exit 1`;
+    return new Promise((ok, fail) => execFile('powershell', ['-NoProfile', '-Command', script], error => error ? fail(error) : ok()));
+  }
   async close() {
     this.shell?.close();
     if (this.exit !== undefined) return;

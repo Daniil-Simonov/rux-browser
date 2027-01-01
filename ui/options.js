@@ -4,9 +4,10 @@ import { colorsOf, isDark, paint, paletteOf, scheme } from './themes.js';
 // Look, passwords, translation and updates. Every change is saved at once.
 const words = {
  ru:{look:'Внешний вид',presets:'Готовые наборы цветов',left:'Вкладки слева столбиком',compact:'Компактная панель',size:'Размер интерфейса',radius:'Скругление углов',
-  font:'Шрифт',fonts:{system:'Обычный',rounded:'Мягкий',serif:'С засечками',mono:'Моноширинный'},backdrop:'Фон новой вкладки',backdrops:{dusk:'Закат в горах',aurora:'Северное сияние',forest:'Туманный лес',sakura:'Сакура',lighthouse:'Маяк',winter:'Зимняя ночь',city:'Ночной город',dunes:'Дюны',own:'Своё фото',glow:'Свечение',plain:'Без рисунка',dots:'Точки',grid:'Сетка',lines:'Полосы'},
+  font:'Шрифт',fonts:{system:'Обычный',rounded:'Мягкий',serif:'С засечками',mono:'Моноширинный'},backdrop:'Фон новой вкладки',backdrops:{dusk:'Закат в горах',aurora:'Северное сияние',forest:'Туманный лес',sakura:'Сакура',lighthouse:'Маяк',winter:'Зимняя ночь',city:'Ночной город',dunes:'Дюны',own:'Своё фото или видео',glow:'Свечение',plain:'Без рисунка',dots:'Точки',grid:'Сетка',lines:'Полосы'},
   tint:'Цвета окна под обои',lookTitle:'Оформление',sceneHeading:'Обои',allSettings:'Все настройки',customize:'Оформление',addLink:'Добавить',linkName:'Название',linkUrl:'Адрес сайта',removeLink:'Убрать ссылку',cancel:'Отменить',startHeading:'Поиск и запуск',
-  photoPick:'Выбрать фото…',photoDrop:'Удалить фото',photoBad:'Не получилось открыть картинку. Подойдут JPG, PNG, WEBP, AVIF, GIF и BMP до 30 МБ.',daily:'Новые обои каждый день',dim:'Приглушить обои',blur:'Размыть обои',
+  photoPick:'Фото, GIF или видео…',photoDrop:'Удалить',photoBad:'Не получилось открыть файл. Подойдут картинки JPG, PNG, WEBP, AVIF, GIF и BMP до 30 МБ и видео MP4 (H.264) и WEBM до 300 МБ.',daily:'Новые обои каждый день',dim:'Приглушить обои',blur:'Размыть обои',bright:'Яркость',vivid:'Насыщенность',filter:'Фильтр',filters:{none:'Без фильтра',mono:'Чёрно-белый',sepia:'Сепия',warm:'Тёплый',cold:'Холодный',film:'Плёнка'},
+  fit:'Как показывать',fits:{cover:'Заполнить окно',contain:'Целиком',fill:'Растянуть'},closer:'Приблизить',focusX:'Сдвиг по ширине',focusY:'Сдвиг по высоте',flip:'Отразить зеркально',motion:'Движение',speed:'Скорость видео',
   oneColor:'Свой цвет',dark:'Тёмная',lightMode:'Светлая',windowHeading:'Окно и вкладки',startLook:'Новая вкладка',tabs:'Форма вкладок',tabShapes:{joined:'Как в Chrome',pill:'Отдельные плашки',line:'С подчёркиванием'},sideWidth:'Ширина вкладок слева',
   logo:'Логотип и надпись',place:'Положение поиска',places:{high:'Выше',middle:'Посередине',low:'Ниже'},searchWidth:'Ширина поиска',tiles:'Размер плиток',tileSizes:{small:'Маленькие',medium:'Средние',large:'Большие'},clock:'Часы',clocks:{corner:'В углу',center:'Крупно по центру'},seconds:'Секунды на часах',
   title:'Надпись на новой вкладке',links:'Быстрые ссылки',linksHint:'Одна ссылка в строке: название | адрес. До 12 ссылок.',saveLinks:'Сохранить ссылки',badLinks:'Не сохранено. Проверьте строку',savedLinks:'Сохранено',
@@ -20,9 +21,10 @@ const words = {
   updateTitle:'Обновления',updates:'Проверять обновления автоматически',version:'Версия',
   stages:{idle:'Проверить обновления',checking:'Проверяю…',latest:'Установлена последняя версия',available:'Обновить до',downloading:'Скачиваю',ready:'Перезапустить и обновить до',unreachable:'Страница обновлений недоступна. Повторить',failed:'Не удалось обновить. Повторить'}},
  en:{look:'Appearance',presets:'Color sets',left:'Tabs in a column on the left',compact:'Compact toolbar',size:'Interface size',radius:'Corner radius',
-  font:'Font',fonts:{system:'Default',rounded:'Soft',serif:'Serif',mono:'Monospace'},backdrop:'New tab background',backdrops:{dusk:'Mountain dusk',aurora:'Northern lights',forest:'Misty forest',sakura:'Sakura',lighthouse:'Lighthouse',winter:'Winter night',city:'Night city',dunes:'Dunes',own:'My photo',glow:'Glow',plain:'Plain',dots:'Dots',grid:'Grid',lines:'Lines'},
+  font:'Font',fonts:{system:'Default',rounded:'Soft',serif:'Serif',mono:'Monospace'},backdrop:'New tab background',backdrops:{dusk:'Mountain dusk',aurora:'Northern lights',forest:'Misty forest',sakura:'Sakura',lighthouse:'Lighthouse',winter:'Winter night',city:'Night city',dunes:'Dunes',own:'My photo or video',glow:'Glow',plain:'Plain',dots:'Dots',grid:'Grid',lines:'Lines'},
   tint:'Window colors match the wallpaper',lookTitle:'Look',sceneHeading:'Wallpaper',allSettings:'All settings',customize:'Customize',addLink:'Add',linkName:'Name',linkUrl:'Website address',removeLink:'Remove link',cancel:'Cancel',startHeading:'Search and startup',
-  photoPick:'Choose a photo…',photoDrop:'Delete photo',photoBad:'Could not open the picture. JPG, PNG, WEBP, AVIF, GIF and BMP up to 30 MB will do.',daily:'New wallpaper every day',dim:'Dim the wallpaper',blur:'Blur the wallpaper',
+  photoPick:'Photo, GIF or video…',photoDrop:'Delete',photoBad:'Could not open the file. Pictures JPG, PNG, WEBP, AVIF, GIF and BMP up to 30 MB and videos MP4 (H.264) and WEBM up to 300 MB will do.',daily:'New wallpaper every day',dim:'Dim the wallpaper',blur:'Blur the wallpaper',bright:'Brightness',vivid:'Saturation',filter:'Filter',filters:{none:'No filter',mono:'Black and white',sepia:'Sepia',warm:'Warm',cold:'Cold',film:'Film'},
+  fit:'How to show',fits:{cover:'Fill the window',contain:'Whole picture',fill:'Stretch'},closer:'Zoom in',focusX:'Horizontal position',focusY:'Vertical position',flip:'Mirror',motion:'Motion',speed:'Video speed',
   oneColor:'My color',dark:'Dark',lightMode:'Light',windowHeading:'Window and tabs',startLook:'New tab',tabs:'Tab shape',tabShapes:{joined:'Joined, like Chrome',pill:'Separate pills',line:'Underlined'},sideWidth:'Width of the tab column',
   logo:'Logo and heading',place:'Search position',places:{high:'Higher',middle:'Middle',low:'Lower'},searchWidth:'Search width',tiles:'Tile size',tileSizes:{small:'Small',medium:'Medium',large:'Large'},clock:'Clock',clocks:{corner:'In the corner',center:'Large in the center'},seconds:'Show seconds',
   title:'New tab heading',links:'Quick links',linksHint:'One link per line: name | address. Up to 12 links.',saveLinks:'Save links',badLinks:'Not saved. Check the line',savedLinks:'Saved',
@@ -43,7 +45,7 @@ export const presets = {
  Coffee:['#e0a96d','#221a15','#33271f'], Mint:['#3fc79a','#f0faf6','#dcf2e9'], Cherry:['#ff5964','#1d0f12','#2d171b'], Paper:['#2f6fed','#ffffff','#eef1f6']
 };
 export const looks = {left:false,compact:false,size:100,radius:10,font:'system',backdrop:'dusk',tint:true,shown:['bookmark','translate'],title:'Rux',
- daily:false,dim:0,blur:0,tabs:'joined',sideWidth:240,logo:true,place:'middle',searchWidth:680,tiles:'medium',clock:'corner',seconds:false};
+ daily:false,dim:0,blur:0,bright:100,vivid:100,filter:'none',fit:'cover',closer:100,focusX:50,focusY:50,flip:false,motion:true,speed:100,tabs:'joined',sideWidth:240,logo:true,place:'middle',searchWidth:680,tiles:'medium',clock:'corner',seconds:false};
 
 /** Links from "name | address" lines. `bad` is the number of the first wrong line. */
 export function parseLinks(text) {
@@ -86,7 +88,7 @@ function controls({card,sync,save,id}) {
   check(key, text) { const box = named(add(row(text),'input',{type:'checkbox'}),key); box.onchange = () => save({[key]:box.checked}); sync.push(o => { box.checked = o[key]; }); },
   range(key, text, min, max, step, unit) {
    const line = row(text), out = add(line,'output'), bar = named(add(line,'input',{type:'range',min,max,step}),key);
-   bar.oninput = () => { out.textContent = bar.value + unit; if (previews[key]) document.documentElement.style.setProperty('--' + key,previews[key](Number(bar.value))); };
+   bar.oninput = () => { out.textContent = bar.value + unit; if (previews[key]) document.documentElement.style.setProperty('--' + key,previews[key](Number(bar.value))); applyLens({...current,backdrop:backdropOf(current),[key]:Number(bar.value)}); };
    bar.onchange = () => save({[key]:Number(bar.value)});
    sync.push(o => { bar.value = o[key]; out.textContent = o[key] + unit; });
   },
@@ -95,11 +97,34 @@ function controls({card,sync,save,id}) {
    for (const [value,name] of values) list.append(new Option(name,value));
    list.onchange = () => { save({[key]:number ? Number(list.value) : list.value}); list.value = String(current[key]); };
    sync.push(o => { list.value = String(o[key]); });
+  },
+  /** Rows that make sense only for some wallpapers. */
+  only(test, fill) {
+   const from = card().children.length;
+   fill();
+   const lines = [...card().children].slice(from);
+   sync.push(o => { for (const line of lines) line.hidden = !test(o); });
   }
  };
 }
 // Shown while the slider is still moving.
-const previews = {radius:v => v + 'px',dim:v => v / 100,blur:v => v + 'px',searchWidth:v => v + 'px'};
+const previews = {radius:v => v + 'px',dim:v => v / 100,searchWidth:v => v + 'px'};
+const filters = {none:'',mono:'grayscale(1)',sepia:'sepia(.8)',warm:'sepia(.3) saturate(1.4)',cold:'saturate(.8) hue-rotate(14deg)',film:'contrast(1.15) sepia(.25) brightness(.95)'};
+/** How the wallpaper looks: filters for any of them, the framing only for the user's own. */
+export function lens(o) {
+ const own = o.backdrop === 'own', zoom = (own ? o.closer / 100 : 1) * (o.blur ? 1.12 : 1), flip = own && o.flip;
+ return {
+  filter:[o.bright === 100 ? '' : `brightness(${o.bright / 100})`,o.vivid === 100 ? '' : `saturate(${o.vivid / 100})`,filters[o.filter],o.blur ? `blur(${o.blur}px)` : ''].filter(Boolean).join(' ') || 'none',
+  transform:zoom === 1 && !flip ? 'none' : `scale(${flip ? -zoom : zoom},${zoom})`,
+  fit:own ? o.fit : 'cover',
+  point:own ? `${o.focusX}% ${o.focusY}%` : '50% 50%'
+ };
+}
+function applyLens(options) {
+ for (const [key,value] of Object.entries(lens(options))) document.documentElement.style.setProperty('--lens-' + key,value);
+ const video = document.querySelector('#scene video');
+ if (video) video.playbackRate = options.speed / 100;
+}
 function windowControls({check,range,choice},w) {
  check('left',w.left);
  check('compact',w.compact);
@@ -107,7 +132,20 @@ function windowControls({check,range,choice},w) {
  range('sideWidth',w.sideWidth,180,400,10,' px');
  range('radius',w.radius,0,20,1,' px');
 }
-function sceneControls({check,range},w) {
+function sceneControls({check,range,choice,only},w) {
+ const own = o => backdropOf(o) === 'own';
+ only(own,() => {
+  choice('fit',w.fit,Object.entries(w.fits));
+  range('closer',w.closer,100,300,5,'%');
+  range('focusX',w.focusX,0,100,1,'%');
+  range('focusY',w.focusY,0,100,1,'%');
+  check('flip',w.flip);
+ });
+ only(o => own(o) && o.media !== 'still',() => check('motion',w.motion));
+ only(o => own(o) && o.media === 'video',() => range('speed',w.speed,25,200,5,'%'));
+ choice('filter',w.filter,Object.entries(w.filters));
+ range('bright',w.bright,30,170,5,'%');
+ range('vivid',w.vivid,0,200,5,'%');
  check('daily',w.daily);
  check('tint',w.tint);
  range('dim',w.dim,0,80,5,'%');
@@ -126,7 +164,7 @@ function build(root, w, language, send) {
  root.replaceChildren();
  let card, heads = [];
  const save = change => saveOptions(change,send);
- const {row,check,range,choice} = controls({card:() => card,sync,save,id:key => 'opt-' + key});
+ const {row,check,range,choice,only} = controls({card:() => card,sync,save,id:key => 'opt-' + key});
  const heading = text => { const block = add(root,'section',{className:'block'}); heads.push(add(block,'h2',{textContent:text})); card = add(block,'div',{className:'card'}); };
 
  heading(w.look);
@@ -144,7 +182,7 @@ function build(root, w, language, send) {
 
  heading(w.startLook);
  choice('backdrop',w.backdrop,Object.entries(w.backdrops));
- sceneControls({check,range},w);
+ sceneControls({check,range,choice,only},w);
  startControls({check,range,choice},w);
  const title = add(row(w.title),'input',{type:'text',maxLength:24,id:'opt-title'});
  title.onchange = () => save({title:title.value});
@@ -217,11 +255,17 @@ function wallpaper(name, prefs, send) {
 
 let drawn, broken;
 const photo = options => '/wallpaper?' + options.photo;
+/** The user's own wallpaper: a picture, its first frame when motion is off, or a video. */
 function drawPhoto(options, send) {
- const picture = document.createElement('img');
- picture.alt = '';
- picture.onload = () => {
+ const video = options.media === 'video', picture = document.createElement(video ? 'video' : 'img');
+ const ready = () => {
   broken = undefined;
+  if (!video && options.media === 'moving' && !options.motion) {
+   const still = document.createElement('canvas');
+   still.width = picture.naturalWidth; still.height = picture.naturalHeight;
+   still.getContext('2d').drawImage(picture,0,0);
+   picture.replaceWith(still);
+  }
   if (current.palette || current.photo !== options.photo) return;
   const canvas = document.createElement('canvas');
   canvas.width = canvas.height = 48;
@@ -229,19 +273,36 @@ function drawPhoto(options, send) {
   area.drawImage(picture,0,0,48,48);
   send('options',{options:{...current,palette:paletteOf(area.getImageData(0,0,48,48).data)}});
  };
- // The header was right but the picture is damaged.
+ if (video) {
+  Object.assign(picture,{muted:true,loop:true,playsInline:true,disablePictureInPicture:true,preload:'auto'});
+  picture.onloadeddata = () => { ready(); applyLens({...current,backdrop:'own'}); playScene(); };
+ } else { picture.alt = ''; picture.onload = ready; }
+ // The header was right but the file is damaged, or the video is of an unknown kind.
  picture.onerror = () => { broken = options.photo; lookKey = null; window.redraw?.(); };
  picture.src = photo(options);
  return picture;
+}
+let resting = false;
+/** A video works only while somebody can see it. */
+function playScene() {
+ const video = document.querySelector('#scene video');
+ if (!video) return;
+ const run = current.motion && !resting && !document.hidden && !document.getElementById('home').hidden;
+ if (run && video.paused) video.play().catch(() => {}); else if (!run) video.pause();
+}
+if (globalThis.window) {
+ window.restScene = rest => { resting = rest; playScene(); };
+ document.addEventListener?.('visibilitychange',playScene);
 }
 function drawScenery({options,send}) {
  const html = document.documentElement, name = backdropOf(options), scene = scenes[name], own = name === 'own';
  const day = own ? !!options.palette && !isDark(options.palette.background) : !!scene?.light;
  html.toggleAttribute('data-scene',!!scene || own);
  html.toggleAttribute('data-day',day);
- html.toggleAttribute('data-blur',options.blur > 0);
+ applyLens({...options,backdrop:name});
+ playScene();
  if (scene || own) html.style.setProperty('--on-scene',day ? '#2b2119' : '#f6f8fb'); else html.style.removeProperty('--on-scene');
- const place = document.getElementById('scene'), key = own ? photo(options) : name;
+ const place = document.getElementById('scene'), key = own ? photo(options) + (options.media === 'moving' && options.motion) : name;
  // Drawn once the start page is really on screen: most tabs never show it.
  if (drawn === key || document.getElementById('home').hidden) return;
  drawn = key;
@@ -341,7 +402,7 @@ function drawLook({options,photoError,prefs,language,w,byId,send,label}) {
   list.replaceChildren(...[...Object.keys(scenes),...(options.photo ? ['own'] : []),'glow','plain'].map(name => {
    const button = document.createElement('button');
    button.dataset.scene = name;
-   if (scenes[name]) button.append(drawScene(name)); else if (name === 'own') add(button,'img',{src:photo(options),alt:''}); else button.className = 'flat';
+   if (scenes[name]) button.append(drawScene(name)); else if (name === 'own') add(button,options.media === 'video' ? 'video' : 'img',{src:photo(options),alt:'',muted:true}); else button.className = 'flat';
    add(button,'span',{textContent:w.backdrops[name]});
    return button;
   }));
