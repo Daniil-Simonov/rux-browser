@@ -22,8 +22,8 @@ use tao::{
     dpi::{LogicalSize, PhysicalPosition, PhysicalSize},
     event::{Event as NativeEvent, WindowEvent},
     event_loop::{ControlFlow, EventLoopBuilder},
-    platform::windows::WindowExtWindows,
-    window::{Fullscreen, ResizeDirection, Window, WindowBuilder},
+    platform::windows::{IconExtWindows, WindowBuilderExtWindows, WindowExtWindows},
+    window::{Fullscreen, Icon, ResizeDirection, Window, WindowBuilder},
 };
 use windows::{
     Win32::{
@@ -60,6 +60,8 @@ pub fn run() -> Result<()> {
         .with_title("Rux Browser")
         .with_inner_size(LogicalSize::new(1080., 720.))
         .with_min_inner_size(LogicalSize::new(480., 320.))
+        .with_window_icon(Icon::from_resource(1, Some(PhysicalSize::new(32, 32))).ok())
+        .with_taskbar_icon(Icon::from_resource(1, Some(PhysicalSize::new(64, 64))).ok())
         .build(&events)?;
     crate::frame::remove_caption(&window);
     let mut shell_context = WebContext::new(Some(profile.root.join("Interface")));

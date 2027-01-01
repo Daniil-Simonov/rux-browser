@@ -26,8 +26,19 @@ jobs:
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           cargo build --release --locked
           exit $LASTEXITCODE
+      - name: Installer
+        shell: pwsh
+        run: |
+          & "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe" /Q "/DSource=$pwd\target\release\rux-browser.exe" "/O$pwd\target\setup" installer\rux.iss
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          # The real file must install, and uninstall without a trace.
+          $dir = "$env:RUNNER_TEMP\Rux"
+          $setup = Start-Process target\setup\Rux-Setup.exe -ArgumentList "/VERYSILENT","/SUPPRESSMSGBOXES","/DIR=$dir" -PassThru -Wait
+          if ($setup.ExitCode -or -not (Test-Path "$dir\rux-browser.exe")) { throw "Setup failed: $($setup.ExitCode)" }
+          $setup = Start-Process "$dir\unins000.exe" -ArgumentList "/VERYSILENT","/SUPPRESSMSGBOXES" -PassThru -Wait
+          if ($setup.ExitCode -or (Test-Path "$dir\rux-browser.exe")) { throw "Uninstall failed: $($setup.ExitCode)" }
       - name: Publish
         shell: pwsh
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh release create $env:GITHUB_REF_NAME target/release/rux-browser.exe --title "Rux Browser $env:GITHUB_REF_NAME" --notes-file .github/release-notes.md --generate-notes
+        run: gh release create $env:GITHUB_REF_NAME target/setup/Rux-Setup.exe target/release/rux-browser.exe --title "Rux Browser $env:GITHUB_REF_NAME" --notes-file .github/release-notes.md --generate-notes

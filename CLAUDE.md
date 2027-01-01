@@ -51,6 +51,7 @@
 | Масштаб, звук, полный экран, видео поверх окон, сон вкладок, меню страницы, пароли | `src/engine.rs`, `src/app.rs` (`rest`, `immersive`) |
 | Перевод | `src/navigation.rs` (`translate_page`, `translate_text`), `Event::Translate` |
 | Обновление и выпуск | `src/update.rs`, `.github/workflows/release.yml` (метка `vX.Y.Z`), текст страницы выпуска `.github/release-notes.md` и `release-notes.yml`, тест `tests/gui/update.mjs` |
+| Установщик, значок и сведения о файле | `installer/rux.iss` (Inno Setup 6), `installer/rux.ico`, `build.rs`. Собирается в `release.yml` |
 | Темы | `ui/themes.js` (`colorsOf`, `paint`), начало `ui/style.css` |
 | Стартовая страница и виджеты | `ui/dashboard.js`, `ui/widgets.js`, `src/storage/dashboard.rs` |
 | Весь вид | `ui/style.css` |
