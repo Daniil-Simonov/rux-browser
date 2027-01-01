@@ -252,6 +252,27 @@ test('base browser', { concurrency: Number(process.env.RUX_WINDOWS ?? 3) }, asyn
       assert.deepEqual([visits(), await rux.shell.eval('clearHistory.hidden')], [[], true]);
     }),
 
+    scenario('a click survives changes that come while the button is down', async (rux, web) => {
+      await rux.open(web.url + '/one', 'QA one');
+      await rux.openNew(web.url + '/two', 'QA two');
+      await rux.send('library', { list: 'history', page: 0 });
+      await until(async () => (await rux.state()).library?.rows.length === 2, 'history');
+      const press = async (selector, button) => {
+        const point = await rux.shell.eval(`(r=>({x:r.x+r.width/2,y:r.y+r.height/2}))(document.querySelector('${selector}').getBoundingClientRect())`);
+        await rux.shell.call('Input.dispatchMouseEvent', { type: 'mousePressed', ...point, button: 'left', clickCount: 1 });
+        await rux.shell.eval('window.render(structuredClone(window.__state))');
+        await sleep(60);
+        await rux.shell.call('Input.dispatchMouseEvent', { type: 'mouseReleased', ...point, button: 'left', clickCount: 1 });
+      };
+      await sleep(300);
+      await press('#rows .entry button:last-child');
+      await until(async () => (await rux.state()).library.rows.length === 1, 'removed');
+      await rux.send('dismiss');
+      await sleep(300);
+      await press('.tab button');
+      await rux.wait(t => t.title === 'QA one', 'first tab chosen');
+    }),
+
     scenario('user links open tabs and script windows stay blocked', async (rux, web) => {
       await rux.open(web.url + '/one', 'QA one');
       const page = await rux.page(web.url + '/one');
@@ -299,6 +320,11 @@ test('base browser', { concurrency: Number(process.env.RUX_WINDOWS ?? 3) }, asyn
       await key('Enter', 13);
       await until(() => js('newError.textContent!==""'), 'rejected');
       assert.deepEqual([await count(), await js('newQuery.value')], [1, 'name:secret@example.com']);
+      // An address rejected after the line was closed opens it again in full.
+      await rux.shell.click('#newClose');
+      await closed();
+      await rux.send('openNew', { value: 'name:secret@example.com' });
+      await until(async () => await open() && await js('document.querySelector("header").getBoundingClientRect().height===innerHeight'), 'the whole line');
       await js('focusNew()');
       await rux.shell.call('Input.insertText', { text: web.url + '/two' });
       await key('Enter', 13);

@@ -52,6 +52,7 @@
 | Перевод | `src/navigation.rs` (`translate_page`, `translate_text`), `Event::Translate` |
 | Обновление и выпуск | `src/update.rs`, `.github/workflows/release.yml` (метка `vX.Y.Z`), текст страницы выпуска `.github/release-notes.md` и `release-notes.yml`, тест `tests/gui/update.mjs` |
 | Установщик, значок и сведения о файле | `installer/rux.iss` (Inno Setup 6), `installer/rux.ico`, `build.rs`. Собирается в `release.yml` |
+| Перерисовка панели не мешает нажатию мышью | `ui/hold.js` |
 | Темы | `ui/themes.js` (`colorsOf`, `paint`), начало `ui/style.css` |
 | Стартовая страница и виджеты | `ui/dashboard.js`, `ui/widgets.js`, `src/storage/dashboard.rs` |
 | Весь вид | `ui/style.css` |
@@ -72,6 +73,8 @@ python -u tests/download_server.py   # локальные страницы на 
 ```
 
 Проверка окна после сборки: `node --test tests/gui/base.mjs`. Берёт EXE из `target/development/release`, сама создаёт и удаляет профили. Профили лучше держать на SSD: `$env:RUX_QA` задаёт папку (диск E медленный, там сценарии не успевают по времени).
+
+Случайные действия с проверкой согласованности: `node tests/gui/monkey.mjs 1 400`.
 
 Отдельно: `node --test tests/*.mjs`, `.\scripts\cargo.cmd clippy --locked --all-targets -- -D warnings`, `.\scripts\cargo.cmd test --locked`.
 

@@ -1197,8 +1197,9 @@ impl App {
             Command::Previous => self.spaces.tabs_mut().cycle(-1),
             Command::OpenNew { value } => {
                 if navigation::resolve(&value, self.startup.search).is_err() {
+                    // The line may have been closed while the address was on its way.
                     self.draft = Some(Draft { invalid: true });
-                    return Ok(());
+                    return self.layout();
                 }
                 self.draft = None;
                 self.spaces.tabs_mut().add();

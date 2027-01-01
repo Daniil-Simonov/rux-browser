@@ -37,6 +37,7 @@ fn asset(path: &str) -> Option<(&'static str, &'static [u8])> {
         "/suggest.js" => (JS, include_bytes!("../ui/suggest.js")),
         "/scenes.js" => (JS, include_bytes!("../ui/scenes.js")),
         "/extensions.js" => (JS, include_bytes!("../ui/extensions.js")),
+        "/hold.js" => (JS, include_bytes!("../ui/hold.js")),
         "/guard.js" => (JS, include_bytes!("../ui/guard.js")),
         "/permissions.js" => (JS, include_bytes!("../ui/permissions.js")),
         "/popup.js" => (JS, include_bytes!("../ui/popup.js")),

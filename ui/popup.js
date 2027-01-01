@@ -1,4 +1,5 @@
 // The main menu and address suggestions: a small view above the page.
+import { holdWhilePressed } from './hold.js';
 import { addSites, icon, siteIcon } from './icons.js';
 import { colorsOf, paint } from './themes.js';
 const send = (op, args = {}) => window.ipc.postMessage(JSON.stringify({op,...args}));
@@ -56,7 +57,7 @@ function drawMenu({prefs,tabs,home}) {
 }
 
 let last, wasMenu = false;
-window.render = state => {
+const drawState = state => {
  last = state;
  const {prefs,options,menu} = state, html = document.documentElement;
  html.lang = prefs.language;
@@ -69,6 +70,7 @@ window.render = state => {
  if (menu) drawMenu(state); else if (wasMenu) byId('menuList').replaceChildren();
  wasMenu = menu;
 };
+window.render = holdWhilePressed(drawState,document).render;
 let shown = '';
 window.suggest = ({rows,selected}) => {
  const list = byId('suggestList'), key = JSON.stringify(rows);

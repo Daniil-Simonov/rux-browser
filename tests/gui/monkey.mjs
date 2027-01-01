@@ -1,0 +1,23 @@
+// Random actions in a real window: node tests/gui/monkey.mjs [seed] [steps]. Prints every problem it finds.
+import { Rux, site, sleep } from './harness.mjs';
+const seed0=Number(process.argv[2]??1), steps=Number(process.argv[3]??400); let seed=seed0; const rnd=n=>{seed=(seed*1103515245+12345)&0x7fffffff;return (seed>>8)%n;};
+const rux=new Rux(), web=await site(), log=[]; const pick=a=>a[rnd(a.length)];
+const problems=new Set(); const note=p=>{ if(!problems.has(p)){problems.add(p);console.log(`seed ${seed0} step ${log.length}: ${p}\n   after: ${log.slice(-6).join(' | ')}`);} };
+try{ await rux.start(); await rux.shell.eval(`window.errs=[];addEventListener('error',e=>errs.push(e.message));addEventListener('unhandledrejection',e=>errs.push('promise '+e.reason));void 0`);
+ const urls=['/one','/two','/hop','/missing','/redirect','/ads','/small'].map(p=>web.url+p).concat('http://127.0.0.1:9/x','not a real:: address','name:pw@host');
+ const plain=['back','forward','reload','stop','next','previous','closeActive','reopen','togglePin','groups','palette','splitPanel','spaces','dismiss','new','settings','downloads','extensions','bookmark','fullscreen','pip','guard','guardSite','guardAll','translateOff','theme','language'].filter(x=>x!=='translateOff');
+ for(let i=0;i<steps;i++){ const s=await rux.state(); const ids=s.tabs.items.map(t=>t.id);
+  const acts=[()=>[pick(plain)],()=>[pick(plain)],()=>['navigate',{value:pick(urls)}],()=>['openNew',{value:pick(urls)}],()=>['select',{id:pick(ids)}],()=>['close',{id:pick(ids)}],()=>['mute',{id:pick(ids)}],()=>['zoom',{step:pick([-1,0,1])}],()=>['place',{index:rnd(9)}],()=>['cycleSpace',{step:pick([-1,1])}],
+   ()=>['library',{list:pick(['history','bookmarks']),page:rnd(2)}],()=>['options',{options:{...s.options,left:!!rnd(2),compact:!!rnd(2),backdrop:pick(['dusk','plain','city','glow']),size:pick([80,100,130])}}],()=>['menu',{x:500,y:80}],()=>['window',{action:pick(['maximize'])}],
+   ()=>['setSplit',{split:ids.length>1&&rnd(3)?{ids:ids.slice(0,2+rnd(2)).slice(0,ids.length),rows:!!rnd(2),weights:ids.slice(0,2).map(()=>50)}:null}],
+   ()=>['workspace',{action:{kind:'create',label:{name:'П'+i,icon:'home',color:'blue'}}}],()=>['group',{action:{kind:'create',name:'Г'+i,color:pick(['blue','green'])}}],()=>['group',{action:{kind:'move',tab:pick(ids),target:s.tabs.groups?.[0]?.id??null}}],()=>['group',{action:{kind:'toggle',id:s.tabs.groups?.[0]?.id??1}}],()=>['find',{query:'on'}],()=>['close',{id:99999}],()=>['select',{id:99999}]];
+  const [op,args]=pick(acts)(); log.push(op+(args?JSON.stringify(args).slice(0,60):'')); await rux.send(op,args); await sleep(rnd(4)?rnd(60):400);
+  if(rux.exit!==undefined){note('EXIT '+rux.exit);break;}
+  if(i%15===14){ await sleep(900); const r=await rux.shell.eval(`(()=>{const s=__state,t=s.tabs,a=t.items.find(x=>x.id===t.active);const h=document.querySelector('header').getBoundingClientRect().height;return {ids:t.items.map(x=>x.id),active:!!a,err:a?.error,errs:errs.splice(0),h,inner:innerHeight,home:s.home,homeHidden:home.hidden,left:s.options.left,dom:document.querySelectorAll('#tabs .tab').length,collapsed:JSON.stringify(t).includes('"collapsed":true'),parts:[...document.querySelector('header').children].filter(c=>c.offsetHeight).map(c=>(c.id||c.className)+' '+c.offsetHeight).join()+' size '+s.options.size+' compact '+s.options.compact+' '+a?.error,sheet:!!(s.library||s.settings||s.downloads||s.extensions||s.groupsOpen||s.commandsOpen||s.spacesOpen||s.splitOpen),full:s.fullscreen}})()`).catch(e=>({dead:e.message}));
+   if(r.dead){note('panel '+r.dead);break;}
+   if(r.errs.length)note('JS '+r.errs.join(';')); if(!r.active)note('no active tab'); if(new Set(r.ids).size!==r.ids.length)note('repeated ids'); if(r.err==='operation')note('operation failed');
+   if(r.dom!==r.ids.length&&!r.collapsed)note('tabs in DOM '+r.dom+' of '+r.ids.length);
+   if(!r.home&&!r.sheet&&!r.left&&r.inner>1&&Math.abs(r.h-r.inner)>1.5){await sleep(1500);const q=await rux.shell.eval(`[document.querySelector('header').getBoundingClientRect().height,innerHeight]`);if(Math.abs(q[0]-q[1])>1.5)note(`panel height stays ${q} ${r.parts}`);} }
+ }
+ if(rux.exit===undefined){ await sleep(4000); const before=(await rux.state()).tabs.items.map(t=>t.url); await rux.restart(); await sleep(1000); const after=(await rux.state()).tabs.items.map(t=>t.url); if(JSON.stringify(before)!==JSON.stringify(after))note('tabs after restart '+JSON.stringify([before,after])); }
+}catch(e){note('FAIL '+e.message);}finally{console.log('seed',seed0,'done',log.length,'problems',problems.size); await rux.dispose().catch(()=>{}); web.close(); process.exit(0);}

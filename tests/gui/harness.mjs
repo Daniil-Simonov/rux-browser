@@ -107,6 +107,8 @@ export class Rux {
     await this.shell.eval(`if(!window.__state){const draw=window.render;window.render=s=>{window.__state=s;draw(s)};} void 0`);
     await this.send('ready');
     await until(() => this.state(), 'first state');
+    // The engine drops clicks that come before the first frame.
+    await this.shell.eval('new Promise(done=>requestAnimationFrame(()=>requestAnimationFrame(()=>setTimeout(done,50))))');
     return this;
   }
   send(op, args = {}) { return this.shell.eval(`window.ipc.postMessage(${JSON.stringify(JSON.stringify({ op, ...args }))})`); }
@@ -226,7 +228,7 @@ export async function template() {
   return {
     copy() {
       const next = new Rux();
-      cpSync(rux.data, next.data, { recursive: true, filter: path => !/settings\.sqlite3|instance\.lock|\.tmp$/.test(path) });
+      cpSync(rux.data, next.data, { recursive: true, filter: path => !/settings\.sqlite3|instance\.lock|GPUPersistentCache|\.tmp$/.test(path) });
       return next;
     },
     dispose: () => rux.dispose(),

@@ -6,6 +6,7 @@ import { renderCommands } from './commands.js';
 import { renderDashboard } from './dashboard.js';
 import { renderTabs } from './tabs.js';
 import { renderOptions, saveOptions } from './options.js';
+import { holdWhilePressed } from './hold.js';
 import { countBlocked, renderLists, renderShield } from './guard.js';
 import { renderQuestion, renderRights } from './permissions.js';
 import { renderExtensions, storeItem } from './extensions.js';
@@ -249,8 +250,10 @@ for (const [id,action] of [['minimize','minimize'],['maximize','maximize'],['qui
 byId('edge').onmousedown = e => { if (e.button === 0) send('window',{action:'edge'}); };
 let last;
 window.blocked = countBlocked;
-window.redraw = () => { if (last) window.render(last); };
-window.addIcons = data => { addSites(data); window.redraw(); };
+const painter = holdWhilePressed(state => drawState(state),document);
+window.render = painter.render;
+window.redraw = painter.redraw;
+window.addIcons = data => { addSites(data); painter.refresh(); };
 const context = () => ({tabs:last.tabs.items,active:last.tabs.active,language:last.prefs.language,engine:{duckduckgo:'DuckDuckGo',google:'Google',bing:'Bing'}[last.startup.search]});
 const go = value => { dirty = false; send('navigate',{value}); };
 attach({field:byId('address'),anchor:byId('bar'),send,context,open:value => { byId('address').blur(); go(value); }});
@@ -269,7 +272,7 @@ byId('translate').onclick = () => send('translate');
 Object.assign(strings.ru,{translate:'Перевести страницу',extensions:'Расширения',menu:'Меню Rux',minimize:'Свернуть',maximize:'Развернуть',restoreWindow:'Восстановить размер',quit:'Закрыть',stop:'Остановить загрузку',bookmarked:'Страница в закладках',secure:'Соединение защищено',insecure:'Соединение не защищено: не вводите здесь пароли'});
 Object.assign(strings.en,{translate:'Translate page',extensions:'Extensions',menu:'Rux menu',minimize:'Minimize',maximize:'Maximize',restoreWindow:'Restore',quit:'Close',stop:'Stop loading',bookmarked:'This page is bookmarked',secure:'The connection is secure',insecure:'The connection is not secure: do not enter passwords here'});
 function label(el, text) { el.title = text; el.setAttribute('aria-label', text); }
-window.render = state => {
+const drawState = state => {
  const {draft,tabs,prefs,home,library,settings,startup,downloads,groupsOpen,commandsOpen,spaces,spacesOpen,splitOpen,options,update,version,extensions,photoError,maximized,transfers,arrivals,menu,question,rights,shield,lists} = state;
  last = state;
  const t = tabs.items.find(t => t.id === tabs.active), l = strings[prefs.language];

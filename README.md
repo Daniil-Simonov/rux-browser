@@ -33,7 +33,7 @@
 
 # Подробности
 
-Текущая версия — 0.5.0. EXE каждого выпуска собирает GitHub и выкладывает на страницу [Releases](https://github.com/Daniil-Simonov/rux-browser/releases). Что изменилось, написано в [CHANGELOG.md](CHANGELOG.md).
+Текущая версия — 0.6.0. EXE каждого выпуска собирает GitHub и выкладывает на страницу [Releases](https://github.com/Daniil-Simonov/rux-browser/releases). Что изменилось, написано в [CHANGELOG.md](CHANGELOG.md).
 
 Rux написан на Rust и использует системный WebView2 Runtime. По умолчанию выбран поиск DuckDuckGo. Один профиль можно открыть в одном экземпляре Rux. Программе нужен каталог с правом записи: рядом с EXE она создаёт папку `RuxData` с базой SQLite и данными WebView2. Копия одного EXE в другой папке создаёт там новый профиль. Старые версии не открывают профиль новой. Проверенные конфигурации перечислены в STATUS.md.
 
