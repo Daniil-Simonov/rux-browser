@@ -3,6 +3,7 @@ use crate::{
     engine::{self, Result},
     events::{Command, Event, Proxy, WindowAction},
     extensions::{Action, Extension, Package, Source},
+    guard::{self, Guard},
     navigation, permissions,
     storage::{Backdrop, Collection, Language, Options, Preferences, Profile, Startup, Theme},
     tabs::{
@@ -36,6 +37,8 @@ use wry::{Rect, WebContext, WebView};
 /// Argument of a process started by an update: the previous one may still hold the profile.
 pub const WAIT: &str = "--wait";
 const UPDATE_DELAY: Duration = Duration::from_secs(60);
+/// How often the age of the filter lists is checked, also after a failure.
+const LISTS_PERIOD: Duration = Duration::from_secs(60 * 60);
 const UPDATE_PERIOD: Duration = Duration::from_secs(6 * 60 * 60);
 
 pub fn run() -> Result<()> {
@@ -77,6 +80,10 @@ pub fn run() -> Result<()> {
         photo_error: false,
         permissions: Default::default(),
         rights: Vec::new(),
+        guard: Default::default(),
+        guard_open: None,
+        lists: Lists::default(),
+        next_lists: Instant::now() + LISTS_PERIOD,
         windows: Default::default(),
         reloaded: false,
         popup_view,
@@ -120,6 +127,10 @@ pub fn run() -> Result<()> {
     };
     app.shell.zoom(app.options.scale())?;
     app.popup_view.zoom(app.options.scale())?;
+    app.guard.set_exceptions(&app.options.unblocked);
+    if app.options.blocking {
+        app.load_rules();
+    }
     app.extensions = app.read_extensions()?;
     crate::extensions::tidy(&app.store(), &app.extensions);
     if !app.extensions.is_empty() {
@@ -194,6 +205,16 @@ struct Popup {
     height: f64,
 }
 
+/// State of the filter lists for the settings.
+#[derive(Clone, Copy, Default, serde::Serialize)]
+struct Lists {
+    busy: bool,
+    /// The last attempt did not bring every list.
+    failed: bool,
+    /// Seconds since 1970, zero without lists.
+    updated: u64,
+}
+
 struct App {
     extensions: Vec<Extension>,
     /// The open popup or settings of an extension with its size in panel pixels.
@@ -205,6 +226,11 @@ struct App {
     permissions: permissions::Permissions,
     /// Remembered answers, read when the settings open.
     rights: Vec<permissions::Right>,
+    guard: Rc<Guard>,
+    /// The tab with the open line about blocked advertising.
+    guard_open: Option<Id>,
+    lists: Lists,
+    next_lists: Instant,
     /// Windows that pages asked for.
     windows: engine::Windows,
     /// Extensions lost by the engine were loaded again. Done once per session.
@@ -487,6 +513,21 @@ impl App {
                     self.layout()?;
                 }
             }
+            Event::Blocked => {
+                self.guard.seen();
+                let count = self.guard.count(self.spaces.tabs().active);
+                self.shell
+                    .evaluate_script(&format!("window.blocked?.({count})"))?;
+                return Ok(());
+            }
+            Event::Rules(rules) => {
+                self.lists.busy = false;
+                self.lists.failed = rules.as_ref().is_none_or(|rules| rules.incomplete);
+                if let Some(rules) = rules.filter(|_| self.options.blocking) {
+                    self.lists.updated = rules.updated;
+                    self.guard.set_rules(Some(*rules));
+                }
+            }
             Event::Asked => self.layout()?,
             Event::Rights(rights) => self.rights = rights,
             Event::RightsChanged => return self.list_rights(),
@@ -509,6 +550,18 @@ impl App {
                 let due = self.options.updates && Instant::now() >= self.next_check;
                 if due && !matches!(self.update, Update::Ready(_) | Update::Downloading(_)) {
                     self.look();
+                }
+                if Instant::now() >= self.next_lists {
+                    self.next_lists = Instant::now() + LISTS_PERIOD;
+                    let day = 24 * 60 * 60;
+                    let now = SystemTime::now()
+                        .duration_since(UNIX_EPOCH)
+                        .map_or(0, |time| time.as_secs());
+                    if self.options.blocking
+                        && (self.lists.failed || now > self.lists.updated + 4 * day)
+                    {
+                        self.refresh_rules(false);
+                    }
                 }
                 if !self.rest()? {
                     return Ok(());
@@ -894,7 +947,12 @@ impl App {
                     self.shell.zoom(options.scale())?;
                     self.popup_view.zoom(options.scale())?;
                 }
+                let switched = options.blocking != self.options.blocking;
+                self.guard.set_exceptions(&options.unblocked);
                 self.options = options;
+                if switched {
+                    self.switch_guard();
+                }
                 return self.layout();
             }
             Command::Photo { remove } => {
@@ -931,6 +989,49 @@ impl App {
                 if remove {
                     crate::wallpaper::remove(&self.profile.root)?;
                 }
+            }
+            Command::Guard => {
+                self.guard_open = (self.guard_open != Some(id)).then_some(id);
+                return self.layout();
+            }
+            Command::GuardSite => {
+                let Some(site) = self
+                    .spaces
+                    .get_mut(id)
+                    .and_then(|tab| guard::site(&tab.url))
+                else {
+                    return Ok(());
+                };
+                let mut next = self.options.clone();
+                let parent = format!(".{site}");
+                let before = next.unblocked.len();
+                // An exception for a whole site also covers its subdomains.
+                next.unblocked
+                    .retain(|off| *off != site && !parent.ends_with(&format!(".{off}")));
+                if next.unblocked.len() == before {
+                    next.unblocked.push(site);
+                }
+                if !next.valid() {
+                    return Ok(());
+                }
+                self.profile.save_options(&next)?;
+                self.guard.set_exceptions(&next.unblocked);
+                self.options = next;
+                return self.command(Command::Reload);
+            }
+            Command::GuardAll => {
+                let mut next = self.options.clone();
+                next.blocking = !next.blocking;
+                self.profile.save_options(&next)?;
+                self.options = next;
+                self.switch_guard();
+                return self.command(Command::Reload);
+            }
+            Command::GuardLists => {
+                if self.options.blocking {
+                    self.refresh_rules(true);
+                }
+                return Ok(());
             }
             Command::ClearPasswords => {
                 if !matches!(self.panel, Some(Panel::Settings)) {
@@ -1051,6 +1152,7 @@ impl App {
                 self.video.take_if(|video| *video == id);
                 self.hidden.remove(&id);
                 self.forget_questions(id);
+                self.guard.forget(id);
                 if let Some(page) = self.pages.remove(&id)
                     && self.downloads.borrow().running(Some(id))
                 {
@@ -1209,6 +1311,7 @@ impl App {
             epoch: self.epoch,
             locale: &self.locale,
             windows: &self.windows,
+            guard: &self.guard,
         };
         engine::page(&host, &mut self.context, id, content, opened)
     }
@@ -1224,6 +1327,56 @@ impl App {
         let active = self.spaces.tabs().active;
         (self.panel.is_none() && self.pages.contains_key(&active))
             .then(|| self.permissions.borrow().question(active))
+            .flatten()
+    }
+
+    fn filters(&self) -> std::path::PathBuf {
+        self.profile.root.join("Filters")
+    }
+
+    /// Uses the rules prepared earlier at once and brings them up to date when needed.
+    fn load_rules(&mut self) {
+        let fresh = guard::saved(&self.filters()).is_some_and(|rules| {
+            self.lists.updated = rules.updated;
+            let fresh = !rules.incomplete;
+            self.guard.set_rules(Some(rules));
+            fresh
+        });
+        if !fresh {
+            self.refresh_rules(false);
+        }
+    }
+
+    fn switch_guard(&mut self) {
+        if self.options.blocking {
+            self.load_rules();
+        } else {
+            self.guard.set_rules(None);
+        }
+    }
+
+    fn refresh_rules(&mut self, all: bool) {
+        if std::mem::replace(&mut self.lists.busy, true) {
+            return;
+        }
+        let (folder, proxy) = (self.filters(), self.proxy.clone());
+        std::thread::spawn(move || {
+            let rules = guard::refresh(&folder, all).map(Box::new);
+            crate::events::post(&proxy, Event::Rules(rules));
+        });
+    }
+
+    /// The shield of the page on screen.
+    fn shield(&self) -> Option<guard::View> {
+        let tabs = self.spaces.tabs();
+        let tab = tabs.items.iter().find(|tab| tab.id == tabs.active)?;
+        self.pages
+            .contains_key(&tab.id)
+            .then(|| {
+                let open = self.guard_open == Some(tab.id) && self.panel.is_none();
+                self.guard
+                    .view(tab.id, &tab.url, !self.options.blocking, open)
+            })
             .flatten()
     }
 
@@ -1248,6 +1401,7 @@ impl App {
         }
         Manager::attach(&self.downloads, &page, id, &self.proxy)?;
         permissions::Manager::attach(&self.permissions, &page, id, &self.proxy)?;
+        guard::attach(&self.guard, &page, id, &self.proxy)?;
         permissions::drop_old_refusals(&page, &self.profile.root)?;
         Ok(page)
     }
@@ -1423,6 +1577,7 @@ impl App {
                 error,
                 self.draft.is_some(),
                 self.question().is_some(),
+                self.shield().is_some_and(|shield| shield.open),
             ) * self.options.scale(),
             self.options.side() * self.options.scale(),
             self.pages.contains_key(&self.spaces.tabs().active) && self.panel.is_none(),
@@ -1730,6 +1885,8 @@ impl App {
             "menu":self.popup.as_ref().is_some_and(|popup| popup.menu),
             "draft":self.draft,
             "question":self.question(),
+            "shield":self.shield(),
+            "lists":self.lists,
             "rights":matches!(self.panel,Some(Panel::Settings)).then_some(&self.rights),
             "home":!self.pages.contains_key(&self.spaces.tabs().active)
         });
@@ -1755,11 +1912,12 @@ fn zoom_step(current: u16, step: i8) -> u16 {
     }
 }
 
-/// Heights match `#status`, `#newTab` and `#question` in style.css.
-fn header_height(base: f64, error: bool, draft: bool, question: bool) -> f64 {
+/// Heights match `#status`, `#newTab`, `#question` and `#shieldLine` in style.css.
+fn header_height(base: f64, error: bool, draft: bool, question: bool, shield: bool) -> f64 {
     base + if error { 32. } else { 0. }
         + if draft { 56. } else { 0. }
         + if question { 52. } else { 0. }
+        + if shield { 52. } else { 0. }
 }
 
 fn view_bounds(
@@ -1817,7 +1975,7 @@ mod tests {
                 let (shell, web) = view_bounds(
                     size,
                     scale,
-                    header_height(90., error, false, false),
+                    header_height(90., error, false, false, false),
                     0.,
                     true,
                 );
@@ -1827,7 +1985,7 @@ mod tests {
                 let (panel, _) = view_bounds(
                     size,
                     scale,
-                    header_height(90., error, false, false),
+                    header_height(90., error, false, false, false),
                     0.,
                     false,
                 );
@@ -1845,13 +2003,13 @@ mod tests {
             web.size.to_physical::<u32>(1.5),
             PhysicalSize::new(670, 725)
         );
-        assert_eq!(header_height(90., false, true, false), 146.);
-        assert_eq!(header_height(90., true, true, false), 178.);
-        assert_eq!(header_height(90., false, false, true), 142.);
+        assert_eq!(header_height(90., false, true, false, false), 146.);
+        assert_eq!(header_height(90., true, true, false, false), 178.);
+        assert_eq!(header_height(90., false, false, true, false), 142.);
         let (shell, web) = view_bounds(
             PhysicalSize::new(0, 0),
             2.,
-            header_height(90., true, true, true),
+            header_height(90., true, true, true, false),
             0.,
             true,
         );

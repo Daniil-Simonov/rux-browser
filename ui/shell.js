@@ -5,7 +5,8 @@ import { renderTheme } from './themes.js';
 import { renderCommands } from './commands.js';
 import { renderDashboard } from './dashboard.js';
 import { renderTabs } from './tabs.js';
-import { renderOptions } from './options.js';
+import { renderOptions, saveOptions } from './options.js';
+import { countBlocked, renderLists, renderShield } from './guard.js';
 import { renderQuestion, renderRights } from './permissions.js';
 import { renderExtensions, storeItem } from './extensions.js';
 import { addSites, icon, readable, setIcon, siteIcon } from './icons.js';
@@ -238,7 +239,7 @@ address.oninput = () => { dirty = true; };
 address.onblur = () => { dirty = false; if (address.dataset.url !== undefined) address.value = address.dataset.url; };
 window.focusAddress = () => { address.focus(); address.select(); };
 for (const id of ['new','back','forward','theme','language']) byId(id).onclick = () => send(id);
-const pictures = {new:'plus',back:'back',forward:'forward',translate:'translate',pin:'pin',theme:'theme',language:'language',arrivals:'download',extensions:'puzzle',menu:'more',newClose:'close',permitLater:'close',submit:'forward',dismiss:'close',prevPage:'back',nextPage:'forward',minimize:'minimize',quit:'close'};
+const pictures = {new:'plus',back:'back',forward:'forward',translate:'translate',pin:'pin',theme:'theme',language:'language',arrivals:'download',extensions:'puzzle',menu:'more',newClose:'close',shieldClose:'close',permitLater:'close',submit:'forward',dismiss:'close',prevPage:'back',nextPage:'forward',minimize:'minimize',quit:'close'};
 for (const [id,name] of Object.entries(pictures)) setIcon(byId(id),name);
 for (const node of document.querySelectorAll('.lead')) node.append(icon(node.dataset.glyph));
 byId('arrivals').onclick = () => send(byId('arrivals').getAttribute('aria-pressed') === 'true' ? 'dismiss' : 'downloads');
@@ -247,6 +248,7 @@ byId('menu').onclick = () => { const place = byId('menu').getBoundingClientRect(
 for (const [id,action] of [['minimize','minimize'],['maximize','maximize'],['quit','close']]) byId(id).onclick = () => send('window',{action});
 byId('edge').onmousedown = e => { if (e.button === 0) send('window',{action:'edge'}); };
 let last;
+window.blocked = countBlocked;
 window.redraw = () => { if (last) window.render(last); };
 window.addIcons = data => { addSites(data); window.redraw(); };
 const context = () => ({tabs:last.tabs.items,active:last.tabs.active,language:last.prefs.language,engine:{duckduckgo:'DuckDuckGo',google:'Google',bing:'Bing'}[last.startup.search]});
@@ -268,13 +270,15 @@ Object.assign(strings.ru,{translate:'Перевести страницу',extens
 Object.assign(strings.en,{translate:'Translate page',extensions:'Extensions',menu:'Rux menu',minimize:'Minimize',maximize:'Maximize',restoreWindow:'Restore',quit:'Close',stop:'Stop loading',bookmarked:'This page is bookmarked',secure:'The connection is secure',insecure:'The connection is not secure: do not enter passwords here'});
 function label(el, text) { el.title = text; el.setAttribute('aria-label', text); }
 window.render = state => {
- const {draft,tabs,prefs,home,library,settings,startup,downloads,groupsOpen,commandsOpen,spaces,spacesOpen,splitOpen,options,update,version,extensions,photoError,maximized,transfers,arrivals,menu,question,rights} = state;
+ const {draft,tabs,prefs,home,library,settings,startup,downloads,groupsOpen,commandsOpen,spaces,spacesOpen,splitOpen,options,update,version,extensions,photoError,maximized,transfers,arrivals,menu,question,rights,shield,lists} = state;
  last = state;
  const t = tabs.items.find(t => t.id === tabs.active), l = strings[prefs.language];
  document.documentElement.lang = prefs.language; document.documentElement.dataset.theme = prefs.theme;
  byId('home').hidden = !home || splitOpen || spacesOpen || commandsOpen || groupsOpen || !!library || settings || !!downloads || !!extensions;
  renderOptions({options,photoError,prefs,update,version,settings,language:prefs.language,byId,send,label});
  renderQuestion({question,language:prefs.language,send,byId,label});
+ renderShield({shield,language:prefs.language,send,byId,label});
+ renderLists({lists,options,language:prefs.language,byId,save:change => saveOptions(change,send)});
  renderRights({rights,language:prefs.language,send,byId,label});
  byId('translate').disabled = !t.url; label(byId('translate'),l.translate);
  renderSplit({open:splitOpen,tabs,l,language:prefs.language,send,byId,label});

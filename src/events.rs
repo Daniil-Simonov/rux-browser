@@ -130,6 +130,14 @@ pub enum Command {
         options: crate::storage::Options,
     },
     ClearPasswords,
+    /// Opens or closes the line about blocked advertising.
+    Guard,
+    /// Turns the blocking off or on for the site of the active tab.
+    GuardSite,
+    /// Turns the blocking off or on everywhere.
+    GuardAll,
+    /// Loads the filter lists again.
+    GuardLists,
     /// The answer to the question of a site. `None` closes it, the site may ask again.
     Permit {
         ids: Vec<u64>,
@@ -194,6 +202,10 @@ pub enum Event {
     OpenWindow,
     /// The page of a tab closed itself.
     CloseWindow(Id),
+    /// The number of blocked requests has changed.
+    Blocked,
+    /// Filter lists are loaded and ready, or there are none.
+    Rules(Option<Box<crate::guard::Rules>>),
     /// A site waits for a permission.
     Asked,
     /// Remembered answers to the sites.

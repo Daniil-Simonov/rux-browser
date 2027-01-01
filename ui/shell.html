@@ -12,7 +12,7 @@
 <div class="strip"><button id="commands" class="icon"><span class="mark small" aria-hidden="true"></span></button><button id="spaces" class="icon"></button><div id="tabs" role="tablist"></div><button id="new" class="icon"></button><span class="space"></span></div>
 <div class="tools">
 <button id="back" class="icon"></button><button id="forward" class="icon"></button><button id="reload" class="icon"></button>
-<form id="bar"><span id="siteIcon"></span><input id="address" autocomplete="off" spellcheck="false" maxlength="8192"><button type="button" id="zoom" hidden></button><button type="button" id="bookmark" class="icon"></button></form>
+<form id="bar"><span id="siteIcon"></span><input id="address" autocomplete="off" spellcheck="false" maxlength="8192"><button type="button" id="shield" aria-controls="shieldLine" hidden><span id="shieldIcon"></span><span id="shieldCount"></span></button><button type="button" id="zoom" hidden></button><button type="button" id="bookmark" class="icon"></button></form>
 <button id="install" class="pill" hidden></button><button id="update" class="pill" hidden></button>
 <button id="translate" class="icon"></button><button id="split" class="icon"></button><button id="groups" class="icon"></button><button id="pin" class="icon"></button><button id="theme" class="icon"></button><button id="language" class="icon"></button><button id="arrivals" class="icon"></button><button id="extensions" class="icon"></button><button id="menu" class="icon"></button>
 </div>
@@ -20,6 +20,7 @@
 <div id="status" role="status" hidden></div>
 <form id="newTab" hidden><span class="lead" data-glyph="search"></span><input id="newQuery" autocomplete="off" spellcheck="false" maxlength="8192"><span id="newError" role="status"></span><button type="button" id="newClose" class="icon"></button></form>
 <div id="question" role="alertdialog" aria-labelledby="questionSite" aria-describedby="questionText" hidden><span id="questionIcon"></span><p><strong id="questionSite"></strong> <span id="questionText"></span></p><button id="permitAllow" class="pill"></button><button id="permitDeny"></button><button id="permitLater" class="icon"></button></div>
+<div id="shieldLine" role="region" aria-labelledby="shieldSite" hidden><p><strong id="shieldSite"></strong> <span id="shieldText"></span></p><button id="shieldSwitch"></button><button id="shieldAll"></button><button id="shieldClose" class="icon"></button></div>
 </header>
 <main id="home">
 <div id="scene" aria-hidden="true"></div>

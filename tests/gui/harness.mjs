@@ -1,15 +1,19 @@
 // Drives a disposable copy of the real EXE through the WebView2 debugging port.
 // The port is enabled only by the environment of the test process.
 import { spawn, execFile } from 'node:child_process';
-import { copyFileSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { copyFileSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { join, resolve } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 
 export const root = resolve(import.meta.dirname, '../..');
+// Profiles are disposable. RUX_QA moves them to a faster disk: a slow one makes the scenarios late.
+const qa = process.env.RUX_QA ?? join(root, '.qa');
 export const sleep = ms => new Promise(done => setTimeout(done, ms));
 
-export async function until(check, what, timeout = 10000) {
+const filters = ['[Adblock Plus 2.0]','/qa-ad.','/qa-popup$popup','##.qa-banner','127.0.0.1##[data-qa-ad]',''].join('\n');
+
+export async function until(check, what, timeout = 25000) {
   const end = Date.now() + timeout;
   let last;
   for (;;) {
@@ -69,11 +73,16 @@ export class Session {
 
 export class Rux {
   constructor(dir) {
-    mkdirSync(join(root, '.qa'), { recursive: true });
-    this.dir = dir ?? mkdtempSync(join(root, '.qa', 'auto-'));
+    mkdirSync(qa, { recursive: true });
+    this.dir = dir ?? mkdtempSync(join(qa, 'auto-'));
     this.exe = join(this.dir, 'rux-browser.exe');
     if (!existsSync(this.exe)) copyFileSync(process.env.RUX_EXE ?? join(root, 'target/development/release/rux-browser.exe'), this.exe);
     this.data = join(this.dir, 'RuxData');
+    // Fresh lists keep the tests away from the network.
+    const lists = join(this.data, 'Filters');
+    mkdirSync(lists, { recursive: true });
+    for (const name of ['easylist', 'easyprivacy', 'ruadlist'])
+      if (!existsSync(join(lists, name + '.txt'))) writeFileSync(join(lists, name + '.txt'), filters);
   }
   port(kind) { return readFileSync(join(this.data, kind, 'EBWebView', 'DevToolsActivePort'), 'utf8').split('\n')[0]; }
   async targets(kind) { return (await fetch(`http://127.0.0.1:${this.port(kind)}/json`)).json(); }
@@ -105,7 +114,9 @@ export class Rux {
   async tab() { const s = await this.state(); return s.tabs.items.find(t => t.id === s.tabs.active); }
   // Waits for a condition on the active tab: (tab, state) => boolean
   wait(check, what, timeout) {
-    return until(async () => { const s = await this.state(); const t = s.tabs.items.find(t => t.id === s.tabs.active); return check(t, s) && t; }, what, timeout);
+    let last;
+    return until(async () => { const s = await this.state(); const t = last = s.tabs.items.find(t => t.id === s.tabs.active); return check(t, s) && t; }, what, timeout)
+      .catch(error => { throw new Error(`${error.message} ${JSON.stringify(last)}`); });
   }
   async open(url, title) {
     await this.send('navigate', { value: url });
@@ -117,7 +128,10 @@ export class Rux {
   }
   async page(url) {
     const target = await until(async () => (await this.targets('Web')).find(t => t.type === 'page' && t.url === url), 'page ' + url);
-    return Session.open(target.webSocketDebuggerUrl);
+    const session = await Session.open(target.webSocketDebuggerUrl);
+    // The address is listed before the document takes the place of the empty one.
+    await until(() => session.eval(`location.href===${JSON.stringify(url)}&&document.readyState!=='loading'`), 'document ' + url);
+    return session;
   }
   async webBrowser() {
     const info = await (await fetch(`http://127.0.0.1:${this.port('Web')}/json/version`)).json();
@@ -220,7 +234,10 @@ export async function site() {
     if (path === '/redirect') { response.writeHead(302, { Location: '/two' }); return response.end(); }
     const name = path.slice(1) || 'root';
     response.writeHead(path === '/missing' ? 404 : 200, { 'Content-Type': 'text/html; charset=utf-8' });
-    response.end(`<!doctype html><title>QA ${name}</title><h1>${name}</h1>
+    // Leaves for another page before its own loading is over.
+    if (name === 'hop') return response.end(`<!doctype html><title>QA hop</title><img src="/slow"><script>location.href='/two'</script>`);
+    const ads = name === 'ads' ? '<p class="qa-banner" data-test>ad</p><p data-qa-ad data-test>ad</p><p data-test>text</p>' : '';
+    response.end(`<!doctype html><title>QA ${name}</title><h1>${name}</h1>${ads}
       <a id="two" href="/two">two</a> <a id="blank" href="/blank" target="_blank">blank</a>
       <a id="small" href="/small">small</a> <a id="slow" href="/slow">slow</a> <a id="mail" href="mailto:a@b.c">mail</a>`);
   });

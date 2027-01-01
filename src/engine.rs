@@ -78,6 +78,7 @@ pub struct Host<'a> {
     pub epoch: u64,
     pub locale: &'a Rc<Cell<Language>>,
     pub windows: &'a Windows,
+    pub guard: &'a Rc<crate::guard::Guard>,
 }
 
 /// `opened` marks a window that another page asked for.
@@ -94,6 +95,7 @@ pub fn page(
         epoch,
         locale,
         windows,
+        guard,
     } = *host;
     let title = proxy.clone();
     let nav = proxy.clone();
@@ -225,9 +227,12 @@ pub fn page(
             &mut token,
         )?;
         let windows = windows.clone();
+        let guard = guard.clone();
         core.add_NewWindowRequested(
-            &NewWindowRequestedEventHandler::create(Box::new(move |_, args| {
-                let Some(args) = args else { return Ok(()) };
+            &NewWindowRequestedEventHandler::create(Box::new(move |page, args| {
+                let (Some(page), Some(args)) = (page, args) else {
+                    return Ok(());
+                };
                 args.SetHandled(true)?;
                 let mut user = BOOL::default();
                 args.IsUserInitiated(&mut user)?;
@@ -235,7 +240,10 @@ pub fn page(
                 args.Uri(&mut raw)?;
                 let url = take_pwstr(raw);
                 let address = navigation::allowed(&url);
-                let event = if !user.as_bool() || !(address || url.is_empty() || url == BLANK) {
+                let event = if !user.as_bool()
+                    || !(address || url.is_empty() || url == BLANK)
+                    || guard.stops_window(id, &url, &page, &popup)
+                {
                     Event::Status(id, Some("popup"))
                 } else if address && GetKeyState(VK_CONTROL.0.into()) < 0 {
                     Event::OpenTab { opener: id, url }
@@ -274,12 +282,34 @@ pub fn page(
             })),
             &mut token,
         )?;
+        // A page that gave way to the next one ends with an error of its own.
+        let latest = Rc::new(Cell::new(0));
+        let started = latest.clone();
+        // An error page tries to load again by itself, and giving up does not repair it.
+        let failed = Cell::new(false);
+        core.add_NavigationStarting(
+            &NavigationStartingEventHandler::create(Box::new(move |_, args| {
+                if let Some(args) = args {
+                    let mut number = 0;
+                    args.NavigationId(&mut number)?;
+                    started.set(number);
+                }
+                Ok(())
+            })),
+            &mut token,
+        )?;
         core.add_NavigationCompleted(
             &NavigationCompletedEventHandler::create(Box::new(move |sender, args| {
                 if let Some(args) = args {
+                    let mut number = 0;
+                    args.NavigationId(&mut number)?;
+                    if number != latest.get() {
+                        return Ok(());
+                    }
                     let mut ok = BOOL::default();
                     args.IsSuccess(&mut ok)?;
                     if ok.as_bool() {
+                        failed.set(false);
                         if let Some(sender) = sender {
                             let mut source = windows::core::PWSTR::null();
                             sender.Source(&mut source)?;
@@ -298,8 +328,13 @@ pub fn page(
                         let mut http = 0;
                         args.cast::<ICoreWebView2NavigationCompletedEventArgs2>()?
                             .HttpStatusCode(&mut http)?;
-                        if status != COREWEBVIEW2_WEB_ERROR_STATUS_OPERATION_CANCELED && http < 400
-                        {
+                        // The engine calls a loading given up for another page an aborted connection.
+                        let left = status == COREWEBVIEW2_WEB_ERROR_STATUS_OPERATION_CANCELED
+                            || status == COREWEBVIEW2_WEB_ERROR_STATUS_CONNECTION_ABORTED;
+                        if !left {
+                            failed.set(http < 400);
+                        }
+                        if failed.get() {
                             post(&complete, Event::Status(id, Some("network")));
                         }
                     }

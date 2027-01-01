@@ -13,6 +13,7 @@ const words = {
   buttons:'Дополнительные кнопки на панели',parts:{spaces:'Рабочие пространства',split:'Rux Split',groups:'Группы вкладок',pin:'Закрепление',bookmark:'Закладка',translate:'Перевод',theme:'Тема',language:'Язык'},
   reset:'Вернуть обычный вид',pages:'Страницы',pageZoom:'Масштаб новых страниц',sleep:'Усыплять фоновые вкладки',never:'Никогда',minutes:'мин',
   rightsTitle:'Разрешения сайтов',
+  blockTitle:'Блокировка рекламы',blocking:'Блокировать рекламу и слежку',blockHint:'Число заблокированного видно на щите в адресной строке. Там же блокировку можно выключить для одного сайта.',loadLists:'Обновить списки',
   passwordsTitle:'Пароли',passwords:'Предлагать сохранить пароль и подставлять его',passwordsHint:'Пароли хранятся в профиле Rux на этом компьютере, зашифрованы для вашей учётной записи Windows. Посмотреть их списком в Rux нельзя.',
   clear:'Удалить все пароли',clearConfirm:'Удалить без возврата? Нажмите ещё раз',cleared:'Сохранённые пароли удалены',notCleared:'Не удалось удалить пароли',
   translateTitle:'Перевод',translate:'Переводить на язык',translateHint:'Переводит Google: ему передаётся адрес страницы или выделенный текст. Не переводите личное.',
@@ -28,6 +29,7 @@ const words = {
   buttons:'Extra toolbar buttons',parts:{spaces:'Workspaces',split:'Rux Split',groups:'Tab groups',pin:'Pin',bookmark:'Bookmark',translate:'Translate',theme:'Theme',language:'Language'},
   reset:'Restore the default look',pages:'Pages',pageZoom:'Zoom of new pages',sleep:'Put background tabs to sleep',never:'Never',minutes:'min',
   rightsTitle:'Site permissions',
+  blockTitle:'Ad blocking',blocking:'Block ads and tracking',blockHint:'The shield in the address bar shows how much was blocked. It also turns blocking off for a single site.',loadLists:'Update lists',
   passwordsTitle:'Passwords',passwords:'Offer to save passwords and fill them in',passwordsHint:'Passwords stay in the Rux profile on this computer, encrypted for your Windows account. Rux has no list to view them.',
   clear:'Delete all passwords',clearConfirm:'Delete for good? Press again',cleared:'Saved passwords deleted',notCleared:'Could not delete passwords',
   translateTitle:'Translation',translate:'Translate into',translateHint:'Translated by Google: it receives the page address or the selected text. Do not translate private data.',
@@ -69,7 +71,7 @@ function add(parent, tag, props = {}) {
 }
 
 let current, built, sync = [], drawnLinks;
-function saveOptions(change, send) {
+export function saveOptions(change, send) {
  // Choosing a wallpaper by hand ends the daily change; without a photo there is nothing to show yet.
  if (change.backdrop === 'own' && !current.photo) { send('photo',{remove:false}); return; }
  send('options',{options:{...current,...(change.backdrop && {daily:false}),...change}});
@@ -174,6 +176,13 @@ function build(root, w, language, send) {
  heading(w.pages);
  choice('pageZoom',w.pageZoom,[50,67,75,80,90,100,110,125,150,175,200].map(z => [z,z + '%']),true);
  choice('sleep',w.sleep,[0,5,10,30,60,120].map(m => [m,m ? m + ' ' + w.minutes : w.never]),true);
+
+ heading(w.blockTitle);
+ check('blocking',w.blocking);
+ add(card,'p',{textContent:w.blockHint});
+ add(card,'p',{id:'listState'}).setAttribute('role','status');
+ add(add(card,'div',{className:'editActions'}),'button',{type:'button',id:'loadLists',textContent:w.loadLists}).onclick = () => send('guardLists');
+ add(card,'div',{id:'unblocked'});
 
  heading(w.rightsTitle);
  add(card,'div',{id:'rights'});

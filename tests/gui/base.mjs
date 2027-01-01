@@ -9,13 +9,13 @@ import { Session, site, sleep, template, until } from './harness.mjs';
 
 const urls = async rux => (await rux.state()).tabs.items.map(t => t.url);
 
-test('base browser', { concurrency: 3 }, async t => {
+test('base browser', { concurrency: Number(process.env.RUX_WINDOWS ?? 3) }, async t => {
   const profile = await template();
   t.after(() => profile.dispose());
   // Every scenario owns a window, a profile and a server, so they can run side by side.
   // RUX_ONLY=part of a name runs a single scenario.
   const only = process.env.RUX_ONLY;
-  const scenario = (name, run) => t.test(name, { timeout: 60000, skip: !!only && !name.includes(only) }, async () => {
+  const scenario = (name, run) => t.test(name, { timeout: 150000, skip: !!only && !name.includes(only) }, async () => {
     const rux = profile.copy(), web = await site();
     try { await rux.start(); await run(rux, web); }
     finally { await rux.dispose(); web.close(); }
@@ -338,7 +338,7 @@ test('base browser', { concurrency: 3 }, async t => {
       await until(async () => await page.eval('innerHeight===screen.height'), 'F11');
       await rux.send('fullscreen');
       await until(async () => await page.eval('innerHeight') === height, 'window again');
-      await page.eval('document.querySelector("h1").requestFullscreen()', true);
+      await until(() => page.eval('document.querySelector("h1").requestFullscreen().then(()=>true,()=>false)', true), 'whole screen');
       await until(async () => await page.eval('innerHeight===screen.height'), 'page on the whole screen');
       await page.eval('document.exitFullscreen()');
       await until(async () => await page.eval('innerHeight') === height, 'window after the page');
@@ -711,6 +711,70 @@ test('base browser', { concurrency: 3 }, async t => {
       await rux.shell.click('#rights .right .icon');
       await until(async () => (await list()).join('|') === 'Камера,true|Уведомления,false', 'forgotten');
       assert.equal(await status('microphone'), 'prompt');
+    }),
+    scenario('a page that leads to another one is not a network failure', async (rux, web) => {
+      await rux.open(web.url + '/one', 'QA one');
+      await rux.shell.eval(`window.__errors=[];const draw2=window.render;window.render=s=>{for(const t of s.tabs.items)if(t.error)__errors.push(t.error);draw2(s)};void 0`);
+      await rux.send('navigate', { value: web.url + '/hop' });
+      await rux.wait(t => t.title === 'QA two' && !t.loading, 'the second page');
+      for (const path of ['/three', '/four', '/five']) await rux.send('navigate', { value: web.url + path });
+      await rux.wait(t => t.title === 'QA five' && !t.loading, 'the last page');
+      assert.deepEqual(await rux.shell.eval('__errors'), []);
+    }),
+
+    scenario('advertising is blocked, counted and allowed on a chosen site', async (rux, web) => {
+      const js = code => rux.shell.eval(code), one = web.url + '/one';
+      const count = () => js('shield.hidden?null:shieldCount.textContent');
+      const load = page => page.eval(`Promise.all([fetch('/qa-ad.json').then(r=>r.status),new Promise(d=>{const s=document.createElement('script');s.src='/qa-ad.js';s.onload=()=>d('loaded');s.onerror=()=>d('failed');document.head.append(s)}),fetch('/plain').then(r=>r.status)])`);
+      const looks = page => page.eval(`[...document.querySelectorAll('[data-test]')].map(e=>getComputedStyle(e).display).join()`);
+      await rux.open(one, 'QA one');
+      const hits = () => [...web.hits.keys()].filter(path => path.includes('qa-ad')).length;
+      assert.equal(await count(), '', 'nothing blocked yet');
+      let page = await rux.page(one);
+      assert.deepEqual(await load(page), [403, 'failed', 200]);
+      assert.equal(hits(), 0, 'nothing reached the server');
+      await until(async () => await count() === '2', 'two blocked');
+
+      // An advertising window opened by a click.
+      await page.eval(`window.open('/qa-popup');void 0`, true);
+      await until(async () => await count() === '3', 'window blocked');
+      assert.equal((await rux.state()).tabs.items.length, 1);
+
+      await rux.open(web.url + '/ads', 'QA ads');
+      page = await rux.page(web.url + '/ads');
+      await until(async () => await looks(page) === 'none,none,block', 'empty places are hidden');
+      assert.equal(await count(), '', 'a new page starts from zero');
+
+      const height = await page.eval('innerHeight');
+      await rux.shell.click('#shield');
+      await until(async () => await page.eval('innerHeight') === height - 52, 'the line moves the page');
+      assert.equal(await js('shieldSite.textContent'), '127.0.0.1');
+      await rux.shell.click('#shieldSwitch');
+      await until(async () => await looks(page) === 'block,block,block', 'shown on the chosen site');
+      assert.deepEqual(await load(page), [200, 'loaded', 200]);
+      assert.deepEqual((await rux.state()).options.unblocked, ['127.0.0.1']);
+      await rux.restart();
+      await rux.wait(t => t.title === 'QA ads', 'restored');
+      page = await rux.page(web.url + '/ads');
+      assert.deepEqual(await load(page), [200, 'loaded', 200], 'the exception is remembered');
+      await rux.shell.click('#shield');
+      await rux.shell.click('#shieldSwitch');
+      await until(async () => await looks(page) === 'none,none,block', 'blocked again');
+
+      await rux.shell.click('#shieldAll');
+      await until(async () => await looks(page) === 'block,block,block', 'off everywhere from the line');
+      assert.ok(await js('shieldSwitch.hidden'));
+      await rux.shell.click('#shieldAll');
+      await until(async () => await looks(page) === 'none,none,block', 'on again');
+
+      await rux.send('settings');
+      await until(() => js('/обновлены/.test(listState?.textContent)'), 'date of the lists');
+      await rux.shell.click('#opt-blocking');
+      await until(async () => (await rux.state()).options.blocking === false, 'turned off');
+      await rux.send('dismiss');
+      await rux.send('reload');
+      await until(async () => await looks(page) === 'block,block,block', 'off everywhere');
+      assert.ok(await js('!shield.hidden'), 'the shield stays to turn it on again');
     }),
     // Next scenario
   ]);

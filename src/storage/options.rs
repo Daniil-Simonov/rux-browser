@@ -126,6 +126,9 @@ pub struct Options {
     /// Minutes before a page out of sight falls asleep. Zero turns it off.
     pub sleep: u16,
     pub passwords: bool,
+    /// Block advertising and tracking, except on these sites.
+    pub blocking: bool,
+    pub unblocked: Vec<String>,
     /// Language to translate into.
     pub translate: String,
     /// Look for a new version when Rux starts.
@@ -171,6 +174,8 @@ impl Default for Options {
             page_zoom: 100,
             sleep: 10,
             passwords: true,
+            blocking: true,
+            unblocked: Vec::new(),
             translate: "ru".into(),
             updates: true,
         }
@@ -194,6 +199,11 @@ impl Options {
             })
             && (50..=200).contains(&self.page_zoom)
             && self.sleep <= 240
+            && self.unblocked.len() <= 1000
+            && self
+                .unblocked
+                .iter()
+                .all(|site| !site.is_empty() && site.len() <= 253)
             && self.translate.len() == 2
             && self.translate.bytes().all(|b| b.is_ascii_lowercase())
     }

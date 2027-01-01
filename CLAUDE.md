@@ -36,6 +36,7 @@
 | Иконки и значки сайтов | `ui/icons.js`, `src/storage/icons.rs`, `Event::Icon` |
 | Обои новой вкладки и их цвета | `ui/scenes.js`; имя обоев добавить в `Backdrop` (`src/storage/options.rs`) и в подписи `ui/options.js` |
 | Своё фото на обои | `src/wallpaper.rs`, `Command::Photo`, раздача `/wallpaper` в `src/shell.rs`, `drawPhoto` в `ui/options.js`, цвета `paletteOf` и `scheme` в `ui/themes.js` |
+| Блокировка рекламы | `src/guard.rs` (списки, правила, перехват), `Command::Guard*`, `Event::Rules`, `App::shield`, `ui/guard.js`, высота в `header_height` и `#shieldLine`, списки в `RuxData/Filters` |
 | Разрешения сайтов (камера, микрофон и др.) | `src/permissions.rs`, `Command::Permit`, `Command::SetRight`, `ui/permissions.js`, высота в `header_height` и `#question` |
 | Окна, открытые страницей, вход через другие сервисы | `src/engine.rs` (`Opening`), `src/app.rs` (`OpenWindow`, `CloseWindow`), `Tab::opener` |
 | Расширения | `src/extensions.rs` (источник, распаковка, описание), `src/storage/addons.rs`, `src/engine.rs` (`add_extension`, `extension_page`), `src/app.rs` (`extension`), `ui/extensions.js` |
@@ -69,7 +70,7 @@
 python -u tests/download_server.py   # локальные страницы на 127.0.0.1:18756
 ```
 
-Проверка окна после сборки: `node --test tests/gui/base.mjs`. Берёт EXE из `target/development/release`, сама создаёт и удаляет профили.
+Проверка окна после сборки: `node --test tests/gui/base.mjs`. Берёт EXE из `target/development/release`, сама создаёт и удаляет профили. Профили лучше держать на SSD: `$env:RUX_QA` задаёт папку (диск E медленный, там сценарии не успевают по времени).
 
 Отдельно: `node --test tests/*.mjs`, `.\scripts\cargo.cmd clippy --locked --all-targets -- -D warnings`, `.\scripts\cargo.cmd test --locked`.
 
